@@ -6,6 +6,8 @@ import {
   GripVertical,
   LoaderCircle,
   Pencil,
+  MapPin,
+  AudioLines,
   Trash2,
   X
 } from "lucide-react";
@@ -101,19 +103,20 @@ export function LibraryTrackRow({
       className={cn(
         "library-track-row group relative lg:cursor-grab focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal",
         isDragSource && "opacity-40",
-        (selected || track.id === activeTrackId) && "bg-teal/5"
+        selected && "bg-teal/10",
+        track.id === activeTrackId && "bg-teal/5 shadow-[inset_3px_0_var(--color-teal)]"
       )}
       data-testid={`library-track-${track.id}`}
       role="group"
     >
       <input
         type="checkbox"
-        className="library-checkbox max-sm:mt-5 max-sm:self-start"
-        aria-label={`${track.title} を選択`}
+        className="library-checkbox ml-1 max-sm:mt-5 max-sm:self-start"
+        data-event="select" aria-label={`${track.title} を選択`}
         checked={selected}
         onChange={onSelect}
       />
-      <div className="col-span-2 min-w-0 py-3 sm:col-span-1">
+      <div className="col-span-2 min-w-0 py-2 sm:col-span-1">
         <div className="flex min-w-0 items-center gap-2">
           <button
             ref={handleRef}
@@ -173,20 +176,26 @@ export function LibraryTrackRow({
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <button
-                className="min-w-0 bg-transparent text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
+                className="flex min-h-9 min-w-0 flex-1 items-center gap-2 bg-transparent text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue"
                 type="button"
-                data-track-link
+                data-event="open" data-track-link
                 title={`${track.title} を開く`}
                 onClick={() => navigateToTrack(track.id)}
               >
-                <strong className="line-clamp-2 break-words text-sm font-medium leading-snug text-ink sm:line-clamp-none sm:block sm:truncate">
+                {track.id === activeTrackId && <AudioLines size={16} className="text-teal" aria-label="直前の曲" />}
+                <strong className="line-clamp-2 break-words text-sm font-medium leading-snug text-ink hover:text-teal sm:line-clamp-none sm:block sm:truncate">
                   {track.title}
                 </strong>
+                {track.markerCount > 0 && (
+                  <span aria-label={`マーカー ${track.markerCount} 件`} className="flex shrink-0 items-center gap-1 text-xs tabular-nums text-coral">
+                    <MapPin size={13} />{track.markerCount}
+                  </span>
+                )}
               </button>
               <IconButton
-                className="size-8 border-transparent bg-transparent shadow-none"
+                className="size-8 border-transparent bg-transparent text-muted shadow-none"
                 ref={editRef}
-                title="表示名を編集"
+                data-event="rename" title="表示名を編集"
                 onClick={startEditing}
               >
                 <Pencil size={14} />
@@ -220,22 +229,22 @@ export function LibraryTrackRow({
       </span>
       <div
         className={cn(
-          "flex items-center justify-end gap-1 max-sm:absolute max-sm:bottom-3 max-sm:right-0",
+          "flex items-center justify-end gap-1 max-sm:absolute max-sm:bottom-2 max-sm:right-0",
           isEditing && "hidden sm:flex"
         )}
       >
         <IconButton
-          className="size-9 border-transparent bg-transparent shadow-none"
-          title="フォルダに移動"
+          className="size-9 border-transparent bg-transparent text-muted shadow-none"
+          data-event="move" title="フォルダに移動"
           aria-label={`${track.title} をフォルダに移動`}
           onClick={onMove}
         >
           <FolderInput size={17} />
         </IconButton>
         <IconButton
-          className="size-9 border-transparent bg-transparent shadow-none"
+          className="size-9 border-transparent bg-transparent text-muted shadow-none"
           variant="danger"
-          title="保存済みMP3を削除"
+          data-event="delete" title="保存済みMP3を削除"
           onClick={onDelete}
         >
           <Trash2 size={17} />

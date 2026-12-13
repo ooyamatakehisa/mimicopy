@@ -59,7 +59,7 @@ export function FolderNameForm({
         />
         <IconButton
           type="submit"
-          title="フォルダ名を保存"
+          data-event="saveFolder" title="フォルダ名を保存"
           disabled={!name.trim() || mutation.isPending}
           variant="accent"
         >

@@ -1,9 +1,10 @@
+import type { Action } from "../../../server/usageEvents";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentPropsWithRef } from "react";
 import { cn } from "../../lib/cn";
 
 export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-full border font-medium text-sm transition-[background,border-color,box-shadow,color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:pointer-events-none disabled:opacity-40 active:translate-y-px",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border font-medium text-sm transition-[background,border-color,box-shadow,color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue disabled:pointer-events-none disabled:opacity-40 active:translate-y-px",
   {
     defaultVariants: {
       size: "md",
@@ -22,16 +23,16 @@ export const buttonVariants = cva(
         danger:
           "border-white/10 bg-white/[0.06] text-ink hover:border-danger/60 hover:bg-danger/14 hover:text-danger",
         primary:
-          "border-teal/80 bg-teal text-[#07100f] shadow-[0_18px_40px_rgba(67,224,202,0.22)] hover:border-teal hover:bg-[#64f4df]",
+          "border-teal/80 bg-teal text-[#07100f] shadow-sm hover:border-teal hover:bg-[#64f4df]",
         secondary:
-          "border-white/10 bg-white/[0.07] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/18 hover:bg-white/[0.11] hover:shadow-tight"
+          "border-white/10 bg-white/[0.05] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/18 hover:bg-white/[0.11] hover:shadow-tight"
       }
     }
   }
 );
 
 export type ButtonProps = ComponentPropsWithRef<"button"> &
-  VariantProps<typeof buttonVariants>;
+  VariantProps<typeof buttonVariants> & { "data-event"?: Action };
 
 export function Button({
   className,

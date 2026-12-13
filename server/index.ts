@@ -1,3 +1,4 @@
+import { createUsageRouter } from "./usage.js";
 import { createTrackOrderRouter } from "./trackOrderRoutes.js";
 import { createFolderRouter } from "./folderRoutes.js";
 import express, { type Request, type Response } from "express";
@@ -636,6 +637,7 @@ export function createApp(options: CreateAppOptions = {}) {
   };
 
   app.use(express.json({ limit: "1mb" }));
+  app.use("/api/usage", createUsageRouter(store.usage));
   app.use("/api", createFolderRouter(store));
   app.use("/api", createTrackOrderRouter(store));
   app.use("/media", express.static(paths.mediaDir, { maxAge: "1h" }));

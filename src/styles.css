@@ -12,7 +12,7 @@
   --color-ink-soft: #d7dfdb;
   --color-muted: #9aa7a2;
   --color-quiet: #66736e;
-  --color-line: #25312d;
+  --color-line: #28312f;
   --color-line-strong: #3a4742;
   --color-teal: #43e0ca;
   --color-blue: #7aa7ff;
@@ -41,11 +41,8 @@
     font-family: var(--font-sans);
     font-synthesis: none;
     text-rendering: optimizeLegibility;
-    background:
-      linear-gradient(rgba(244, 247, 245, 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(244, 247, 245, 0.035) 1px, transparent 1px),
-      linear-gradient(180deg, #101413 0%, var(--color-app) 42%, #050606 100%);
-    background-size: 32px 32px, 32px 32px, auto;
+    background: var(--color-app);
+    color-scheme: dark;
     -webkit-font-smoothing: antialiased;
   }
 
@@ -54,8 +51,12 @@
     font: inherit;
   }
 
-  button {
-    color: inherit;
+  button:enabled, select:enabled {
+    cursor: pointer;
+  }
+
+  kbd {
+    @apply rounded border border-line-strong bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink-soft;
   }
 
   svg {
@@ -64,8 +65,17 @@
 }
 
 @layer components {
+  .wave-placeholder {
+    @apply h-[clamp(136px,24svh,196px)] sm:h-64 lg:h-auto lg:min-h-64;
+  }
+
+  .wave-placeholder > div {
+    background: repeating-linear-gradient(90deg, var(--color-line-strong) 0 3px, transparent 3px 7px);
+    mask-image: radial-gradient(ellipse, black, transparent 72%);
+  }
+
   .track-setting {
-    @apply flex min-w-0 items-center gap-1 rounded-xl border border-line bg-white/[0.025] p-1 lg:min-w-44 lg:gap-2;
+    @apply flex min-w-0 items-center gap-1 rounded-xl border border-line bg-white/[0.025] p-1 lg:gap-1 lg:justify-between;
   }
 
   .library-nav {

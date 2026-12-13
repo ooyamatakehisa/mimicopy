@@ -39,7 +39,6 @@ export function LibraryPage({
   return (
     <>
       <AppHeader
-        subtitle="曲を整理して、耳コピをもっとスムーズに。"
         actions={
           <LibraryHeaderActions
             convertYoutube={library.convertYoutube}
@@ -51,7 +50,7 @@ export function LibraryPage({
         onNavigateHome={navigateToLibrary}
       />
       <LibraryDragDrop>
-        <div className="grid min-h-[calc(100dvh-148px)] min-w-0 overflow-hidden rounded-2xl border border-line bg-surface lg:grid-cols-[260px_minmax(0,1fr)]">
+        <div className="grid min-w-0 overflow-hidden rounded-xl border border-line bg-surface lg:grid-cols-[244px_minmax(0,1fr)]">
           <FolderSidebar
             scope={scope}
             onNavigate={onNavigate}

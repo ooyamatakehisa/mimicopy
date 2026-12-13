@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { UsageDialog } from "../usage/UsageDialog";
 import { FolderPlus } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { LibraryFolderButton } from "./LibraryFolderButton";
@@ -46,16 +47,14 @@ export function FolderSidebar({
     }
   ];
   return (
-    <aside className="min-w-0 border-b border-line bg-surface-soft p-3 lg:p-5 lg:border-b-0 lg:border-r">
-      <div className="mb-3 flex items-baseline lg:mb-6 justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-tight">Library</h2>
-        <span className="text-xs tabular-nums text-muted">
-          {tracks.length} 曲
-        </span>
+    <aside className="min-w-0 border-b border-line bg-surface-soft p-3 lg:p-4 lg:border-b-0 lg:border-r">
+      <div className="mb-2 flex items-center lg:mb-4 justify-between gap-3">
+        <h2 className="text-base font-semibold tracking-tight">Library</h2>
+        <UsageDialog />
       </div>
       <div className="lg:hidden">
         <label
-          className="mb-2 block text-xs text-muted"
+          className="sr-only"
           htmlFor="mobile-library-folder"
         >
           表示するフォルダ
@@ -125,7 +124,7 @@ export function FolderSidebar({
           {folders.foldersQuery.error.message}
         </p>
       )}
-      <div className="mt-3">
+      <div className="mt-2">
         {isCreating ? (
           <FolderNameForm
             mutation={folders.saveMutation}
@@ -137,7 +136,7 @@ export function FolderSidebar({
           />
         ) : (
           <Button
-            ref={createRef}
+            data-event="createFolder" ref={createRef}
             className="w-full justify-start rounded-lg border-dashed bg-transparent text-muted shadow-none"
             disabled={folders.saveMutation.isPending}
             onClick={() => {

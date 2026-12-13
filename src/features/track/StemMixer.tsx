@@ -49,7 +49,7 @@ export function StemMixer({
   return (
     <section
       aria-label="Audio mixer"
-      className="mx-4 mt-4 grid gap-3 rounded-2xl border border-white/8 bg-black/15 p-3 max-lg:order-2 max-lg:m-0 max-lg:gap-0 max-lg:p-2"
+      className="grid min-w-0 gap-2 rounded-xl border border-line bg-surface p-3 max-lg:order-2 max-lg:m-0 max-lg:gap-0 max-lg:p-2"
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 px-1">
         <div className="hidden min-w-0 items-center gap-2 lg:flex">
@@ -58,7 +58,7 @@ export function StemMixer({
         </div>
         <button
           type="button"
-          aria-controls={channelsId}
+          data-event="mixer" aria-controls={channelsId}
           aria-expanded={isExpanded}
           className="flex min-h-11 flex-1 items-center gap-2 rounded-xl text-left text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue lg:hidden"
           onClick={() => setIsExpanded((expanded) => !expanded)}
@@ -228,7 +228,7 @@ function MixerChannel({
         <a
           aria-label={`${label}をダウンロード`}
           className={cn(buttonVariants({ size: "sm" }), "size-9 px-0 max-lg:size-11")}
-          download={download.filename}
+          data-event="download" download={download.filename}
           href={download.mediaUrl}
           title={`${label}をダウンロード`}
         >
@@ -246,7 +246,7 @@ function MixerChannel({
         </Button>
       )}
       <Button
-        aria-pressed={channel.muted}
+        data-event="mute" aria-pressed={channel.muted}
         className="min-w-16 max-lg:h-11"
         disabled={disabled}
         size="sm"
@@ -258,7 +258,7 @@ function MixerChannel({
         M
       </Button>
       <Button
-        aria-pressed={channel.solo}
+        data-event="solo" aria-pressed={channel.solo}
         className="min-w-14 max-lg:h-11"
         disabled={disabled}
         size="sm"

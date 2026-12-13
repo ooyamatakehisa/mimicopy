@@ -49,7 +49,7 @@ export function TrackOrderRow({ trackId, title, index, count, disabled, onMove }
       </div>
       <div className="col-start-2 flex shrink-0 justify-end gap-1">
         <IconButton
-          title={`${title} を上へ`}
+          data-event="orderUp" title={`${title} を上へ`}
           className="size-11 aria-disabled:opacity-40"
           aria-disabled={index === 0 || disabled}
           onClick={() => { if (!disabled && index > 0) onMove(trackId, index - 1); }}
@@ -57,7 +57,7 @@ export function TrackOrderRow({ trackId, title, index, count, disabled, onMove }
           <ArrowUp size={17} />
         </IconButton>
         <IconButton
-          title={`${title} を下へ`}
+          data-event="orderDown" title={`${title} を下へ`}
           className="size-11 aria-disabled:opacity-40"
           aria-disabled={index === count - 1 || disabled}
           onClick={() => { if (!disabled && index < count - 1) onMove(trackId, index + 1); }}

@@ -445,7 +445,7 @@ test("loads audio and supports the main playback and marker workflow", async ({
   await expect(page.getByLabel("Practice cue time")).toHaveValue("0:00");
   await page.screenshot({ path: testInfo.outputPath("mobile-marker-320.png"), fullPage: true });
   await page.getByTitle("マーカー削除").click();
-  await expect(page.getByText("No markers")).toBeVisible();
+  await expect(page.getByText("マーカーはまだありません")).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByTitle("再生").focus();
   await page.keyboard.press("ArrowRight");
@@ -458,7 +458,7 @@ test("loads audio and supports the main playback and marker workflow", async ({
   )).toBeCloseTo(5, 1);
   await page.getByTitle("マーカー削除").focus();
   await page.keyboard.press("Alt+Enter");
-  await expect(page.getByText("No markers")).toBeVisible();
+  await expect(page.getByText("マーカーはまだありません")).toBeVisible();
 
   expect(trackId).toBeTruthy();
   await page.goto(`/tracks/${trackId}`);
@@ -1100,3 +1100,82 @@ for (const scope of ["all", "folder", "search"] as const) {
     }
   });
 }
+
+test("keeps a compact header through slow media, failure and retry", async ({ page }, testInfo) => {
+  await mockPlaybackQueue(page);
+  let rejectLoad!: () => void;
+  const delay = new Promise<void>((resolve) => { rejectLoad = resolve; });
+  await page.route("**/media/queue-first.mp3", async (route) => {
+    await delay;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await page.goto("/");
+  await expect(page.getByTitle("Queue first を開く")).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(page.getByLabel("曲を検索")).toBeFocused();
+  await page.keyboard.type("Queue first");
+  await page.getByTitle("Queue first を開く").click();
+  await expect(page.getByRole("status")).toContainText("音源と波形");
+  const heading = page.getByLabel("曲の情報");
+  const height = () => heading.evaluate((node) => node.getBoundingClientRect().height);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1349, height: 929 }]) {
+    await page.setViewportSize(viewport);
+    expect(await height()).toBeLessThan(90);
+    await expect(heading).toContainText("Queue first");
+  }
+  await page.screenshot({ path: testInfo.outputPath("loading.png") });
+  const loadingHeight = await height();
+  rejectLoad();
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(await height()).toEqual(loadingHeight);
+  await page.getByRole("button", { name: "もう一度試す" }).click();
+  await expect(page.getByTitle("再生", { exact: true })).toBeEnabled();
+  expect(await height()).toEqual(loadingHeight);
+  await expectWaveformCanvas(page);
+  await expect(page.getByTitle("再生", { exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(929);
+});
+
+test("ranks buttons separately from shortcuts without sending song names and supports opt-out", async ({ page }) => {
+  await mockPlaybackQueue(page);
+  const events: { action: string; source: string; ms: number }[] = [];
+  await page.route("**/api/usage**", async (route) => {
+    if (route.request().method() === "POST") {
+      events.push(...route.request().postDataJSON());
+      await route.fulfill({ status: 204 });
+    } else {
+      const totals = new Map<string, { action: string; source: string; count: number; ms: number }>();
+      for (const event of events) {
+        const key = event.source + event.action;
+        const row = totals.get(key) ?? { ...event, count: 0, ms: 0 };
+        row.count++;
+        row.ms += event.ms;
+        totals.set(key, row);
+      }
+      await route.fulfill({ json: [...totals.values()].sort((a, b) => b.count - a.count) });
+    }
+  });
+  await page.goto("/");
+  await page.getByTitle("Queue first を開く").click();
+  await page.getByTitle("5秒進む").click();
+  await page.getByTitle("5秒進む").click();
+  await page.keyboard.press("ArrowRight");
+  await page.getByTitle("ライブラリへ戻る").click();
+  await page.getByRole("button", { name: "利用状況" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("listitem").first()).toHaveText("5秒進む2 回");
+  await dialog.getByRole("button", { name: "ショートカット" }).click();
+  await expect(dialog.getByRole("listitem")).toHaveText("5秒進む1 回");
+  expect(events.filter((e) => e.action === "ready")).toHaveLength(1);
+  expect(JSON.stringify(events)).not.toContain("Queue first");
+  for (const e of events) expect(Object.keys(e).sort()).toEqual(["action", "ms", "source"]);
+  const before = events.length;
+  await dialog.getByRole("checkbox").uncheck();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.getByTitle("一覧を更新").click();
+  await page.getByRole("button", { name: "利用状況" }).click();
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  await expect(dialog.getByRole("listitem").first()).toBeVisible();
+  expect(events).toHaveLength(before);
+});

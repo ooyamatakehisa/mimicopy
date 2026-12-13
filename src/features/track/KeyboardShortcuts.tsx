@@ -1,3 +1,4 @@
+import { recordUsage } from "../usage/usage";
 import { useCallback, useEffect } from "react";
 import { findReturnMarker } from "../../lib/markers";
 import { getShortcutCommand } from "../../lib/playback";
@@ -41,6 +42,7 @@ export function KeyboardShortcuts({
       return;
     }
 
+    recordUsage("return", "shortcut");
     markers.selectMarker(marker.id);
     playback.seekTo(marker.time);
   }, [markers, playback]);
@@ -82,26 +84,33 @@ export function KeyboardShortcuts({
       if (event.repeat && (command.type === "togglePlayback" || command.type === "addMarker")) return;
 
       if (command.type === "togglePlayback") {
+        recordUsage(playback.isPlaying || playback.isPlayPending ? "pause" : "play", "shortcut");
         playback.togglePlayback();
         return;
       }
 
       if (command.type === "seek") {
+        recordUsage(command.deltaSeconds === -5 ? "back5" : command.deltaSeconds === 5 ? "forward5" : command.deltaSeconds < 0 ? "back10" : "forward10", "shortcut");
         playback.seekBySeconds(command.deltaSeconds);
         return;
       }
 
       if (command.type === "seekToStart") {
-        if (!event.repeat) playback.seekTo(0);
+        if (!event.repeat) {
+          recordUsage("start", "shortcut");
+          playback.seekTo(0);
+        }
         return;
       }
 
       if (command.type === "speed") {
+        recordUsage(command.direction, "shortcut");
         playback.changePlaybackRate(command.direction);
         return;
       }
 
       if (command.type === "addMarker") {
+        recordUsage("add", "shortcut");
         markers.addMarkerAt(playback.currentTime, playback.duration);
         return;
       }

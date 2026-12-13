@@ -61,7 +61,7 @@ export function MoveTracksForm({
           ))}
         </select>
         <Button
-          type="submit"
+          data-event="moveSave" type="submit"
           variant="accent"
           disabled={!destination || mutation.isPending || trackIds.length > 500}
         >
