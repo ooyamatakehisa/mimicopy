@@ -9,6 +9,8 @@ const clientPort = Number(process.env.MIMICOPY_CLIENT_PORT ?? 8080);
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
+    // Vite serves project files in development. Never expose local SQLite data.
+    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/*.sqlite*", "**/storage/**"] },
     host: clientHost,
     port: clientPort,
     strictPort: true,

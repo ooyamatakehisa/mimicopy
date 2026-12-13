@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { UsageDialog } from "../usage/UsageDialog";
 import { FolderPlus } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { LibraryFolderButton } from "./LibraryFolderButton";
@@ -50,7 +49,7 @@ export function FolderSidebar({
     <aside className="min-w-0 border-b border-line bg-surface-soft p-3 lg:p-4 lg:border-b-0 lg:border-r">
       <div className="mb-2 flex items-center lg:mb-4 justify-between gap-3">
         <h2 className="text-base font-semibold tracking-tight">Library</h2>
-        <UsageDialog />
+        <span className="text-xs tabular-nums text-muted">{tracks.length} 曲</span>
       </div>
       <div className="lg:hidden">
         <label

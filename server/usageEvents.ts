@@ -1,4 +1,4 @@
-// Shared with the UI. Only fixed identifiers cross the network.
+// Only fixed identifiers cross the network. Display names are for developer reports.
 export const actions = {
   home: "ライブラリへ", upload: "MP3 を追加", convert: "YouTube を変換",
   folder: "フォルダを表示", createFolder: "フォルダ作成", renameFolder: "フォルダ名を編集",
@@ -23,18 +23,24 @@ export const actions = {
 
 export type Action = keyof typeof actions;
 export type Source = "button" | "shortcut" | "gesture" | "system";
-export type UsageEvent = { action: Action; source: Source; ms: number };
-export type UsageRow = UsageEvent & { count: number };
+export type UsageEvent = {
+  action: Action;
+  source: Source;
+  previous: Action | null;
+  layout: "compact" | "wide";
+  ms: number;
+};
 
 export function isAction(value: unknown): value is Action {
   return typeof value === "string" && Object.hasOwn(actions, value);
 }
 
 export function isUsageEvent(value: unknown): value is UsageEvent {
-  if (!value || typeof value !== "object" || Object.keys(value).length !== 3 ||
-      !("action" in value && "source" in value && "ms" in value)) return false;
+  if (!value || typeof value !== "object" || Object.keys(value).length !== 5 ||
+      !("action" in value && "source" in value && "ms" in value && "previous" in value && "layout" in value)) return false;
   const { action, source, ms } = value;
-  if (!isAction(action)) return false;
+  if (!isAction(action) || (value.previous !== null && !isAction(value.previous)) ||
+      (value.layout !== "compact" && value.layout !== "wide")) return false;
   if (action === "ready" || action === "failed") {
     return source === "system" && typeof ms === "number" && Number.isInteger(ms) && ms >= 0 && ms <= 600_000;
   }

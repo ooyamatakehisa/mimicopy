@@ -23,6 +23,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "start": "NODE_ENV=production node dist-server/index.js",
     "test": "vitest run",
+    "usage": "tsx server/usageReport.ts",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.server.json && tsc --noEmit -p tsconfig.e2e.json"
   },
   "dependencies": {

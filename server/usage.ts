@@ -8,6 +8,11 @@ export function createUsageStore(db: DatabaseSync) {
       day TEXT NOT NULL, action TEXT NOT NULL, source TEXT NOT NULL,
       count INTEGER NOT NULL, ms INTEGER NOT NULL,
       PRIMARY KEY(day, action, source)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS usage_steps (
+      day TEXT NOT NULL, layout TEXT NOT NULL, previous TEXT NOT NULL,
+      action TEXT NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY(day, layout, previous, action)
     ) WITHOUT ROWID
   `);
   const increment = db.prepare(`
@@ -15,25 +20,29 @@ export function createUsageStore(db: DatabaseSync) {
     ON CONFLICT(day, action, source) DO UPDATE SET
       count = count + 1, ms = ms + excluded.ms
   `);
-  const prune = db.prepare("DELETE FROM usage_daily WHERE day < date('now', '-29 days')");
-  prune.run();
+  const step = db.prepare(`
+    INSERT INTO usage_steps VALUES (date('now'), ?, ?, ?, 1)
+    ON CONFLICT(day, layout, previous, action) DO UPDATE SET count = count + 1
+  `);
+  const prune = () => db.exec(`
+    DELETE FROM usage_daily WHERE day < date('now', '-29 days');
+    DELETE FROM usage_steps WHERE day < date('now', '-29 days');
+  `);
+  prune();
   return {
     record(events: UsageEvent[]) {
       db.exec("BEGIN IMMEDIATE");
       try {
-        prune.run();
-        for (const { action, source, ms } of events) increment.run(action, source, ms);
+        prune();
+        for (const { action, source, ms, layout, previous } of events) {
+          increment.run(action, source, ms);
+          step.run(layout, previous ?? "", action);
+        }
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;
       }
-    },
-    report(days: number) {
-      return db.prepare(`
-        SELECT action, source, sum(count) AS count, sum(ms) AS ms FROM usage_daily
-        WHERE day >= date('now', ?) GROUP BY action, source ORDER BY count DESC, action
-      `).all(`-${days - 1} days`);
     }
   };
 }
@@ -53,16 +62,7 @@ export function createUsageRouter(store: ReturnType<typeof createUsageStore>) {
       return res.status(503).json({ error: "集計を保存できませんでした。" });
     }
   });
-  router.get("/", (req, res) => {
-    const days = req.query.days ?? "7";
-    if (days !== "7" && days !== "30") {
-      return res.status(400).json({ error: "集計期間が不正です。" });
-    }
-    try {
-      return res.set("Cache-Control", "no-store").json(store.report(Number(days)));
-    } catch {
-      return res.status(503).json({ error: "集計を取得できませんでした。" });
-    }
-  });
+  // Prevent the production SPA fallback from serving any read route here.
+  router.use((_req, res) => res.sendStatus(404));
   return router;
 }

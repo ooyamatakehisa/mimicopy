@@ -1136,24 +1136,13 @@ test("keeps a compact header through slow media, failure and retry", async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(929);
 });
 
-test("ranks buttons separately from shortcuts without sending song names and supports opt-out", async ({ page }) => {
+test("keeps reports private and sends only anonymous actions and transitions", async ({ page, request }) => {
   await mockPlaybackQueue(page);
-  const events: { action: string; source: string; ms: number }[] = [];
+  const events: { action: string; source: string; previous: string | null; ms: number }[] = [];
   await page.route("**/api/usage**", async (route) => {
-    if (route.request().method() === "POST") {
-      events.push(...route.request().postDataJSON());
-      await route.fulfill({ status: 204 });
-    } else {
-      const totals = new Map<string, { action: string; source: string; count: number; ms: number }>();
-      for (const event of events) {
-        const key = event.source + event.action;
-        const row = totals.get(key) ?? { ...event, count: 0, ms: 0 };
-        row.count++;
-        row.ms += event.ms;
-        totals.set(key, row);
-      }
-      await route.fulfill({ json: [...totals.values()].sort((a, b) => b.count - a.count) });
-    }
+    expect(route.request().method()).toBe("POST");
+    events.push(...route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
   });
   await page.goto("/");
   await page.getByTitle("Queue first を開く").click();
@@ -1161,21 +1150,21 @@ test("ranks buttons separately from shortcuts without sending song names and sup
   await page.getByTitle("5秒進む").click();
   await page.keyboard.press("ArrowRight");
   await page.getByTitle("ライブラリへ戻る").click();
-  await page.getByRole("button", { name: "利用状況" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("listitem").first()).toHaveText("5秒進む2 回");
-  await dialog.getByRole("button", { name: "ショートカット" }).click();
-  await expect(dialog.getByRole("listitem")).toHaveText("5秒進む1 回");
-  expect(events.filter((e) => e.action === "ready")).toHaveLength(1);
+  await expect(page.getByTitle("Queue first を開く")).toBeVisible();
+  await expect(page.getByText("利用状況")).toHaveCount(0);
+  expect((await request.get("/api/usage?days=7")).status()).toBe(404);
+  await expect.poll(() => events.some((event) => event.action === "back")).toBe(true);
+  expect(events.filter((event) => event.action === "forward5").map((event) => event.source))
+    .toEqual(["button", "button", "shortcut"]);
+  expect(events.find((event) => event.source === "shortcut")?.previous).toBe("forward5");
+  expect(events.filter((event) => event.action === "ready")).toHaveLength(1);
   expect(JSON.stringify(events)).not.toContain("Queue first");
-  for (const e of events) expect(Object.keys(e).sort()).toEqual(["action", "ms", "source"]);
+  for (const event of events) expect(Object.keys(event).sort()).toEqual(["action", "layout", "ms", "previous", "source"]);
   const before = events.length;
-  await dialog.getByRole("checkbox").uncheck();
-  await page.keyboard.press("Escape");
+  await page.evaluate(() => localStorage.setItem("mimicopy.usage", "off"));
   await page.reload();
   await page.getByTitle("一覧を更新").click();
-  await page.getByRole("button", { name: "利用状況" }).click();
-  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
-  await expect(dialog.getByRole("listitem").first()).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("mimicopy:flush")));
+  await page.waitForLoadState("networkidle");
   expect(events).toHaveLength(before);
 });
