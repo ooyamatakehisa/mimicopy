@@ -456,7 +456,15 @@ describe("App", () => {
       "20x",
       "24x",
       "28x",
-      "32x"
+      "32x",
+      "40x",
+      "48x",
+      "56x",
+      "64x",
+      "80x",
+      "96x",
+      "112x",
+      "128x"
     ]) {
       fireEvent.click(screen.getByTitle("波形を拡大"));
       expect(within(zoomControls).getByText(zoom)).toBeVisible();
@@ -465,7 +473,7 @@ describe("App", () => {
     expect(screen.getByTitle("波形を拡大")).toBeDisabled();
 
     fireEvent.click(screen.getByTitle("波形を縮小"));
-    expect(within(zoomControls).getByText("28x")).toBeVisible();
+    expect(within(zoomControls).getByText("112x")).toBeVisible();
   });
 
   it("changes waveform zoom with trackpad pinch gestures", async () => {
