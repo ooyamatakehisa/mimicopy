@@ -41,6 +41,46 @@ describe("waveform helpers", () => {
     ]);
   });
 
+  it("preserves separate transients and the last sample at 32x zoom", () => {
+    const left = new Float32Array(76_801);
+    const right = new Float32Array(left.length);
+    left[76_796] = 0.75;
+    right[76_800] = -1;
+    const peaks = buildWaveformPeaks({
+      duration: 32,
+      length: left.length,
+      numberOfChannels: 2,
+      getChannelData: (channel) => channel === 0 ? left : right
+    });
+
+    expect(peaks).toHaveLength(38_400);
+    const visible = aggregateVisibleWaveformPeaks({
+      columnCount: 1_200,
+      duration: 32,
+      peaks,
+      range: getWaveformRange(32, 32, 31)
+    });
+    expect(visible.slice(-2)).toEqual([
+      { min: 0, max: 0.75 },
+      { min: -1, max: 0 }
+    ]);
+  });
+
+  it("uses each sample once when a clip is shorter than the peak budget", () => {
+    const data = new Float32Array([-0.5, 1]);
+    const source = {
+      duration: 0.01,
+      length: data.length,
+      numberOfChannels: 1,
+      getChannelData: () => data
+    };
+    expect(buildWaveformPeaks(source, 8)).toEqual([
+      { min: -0.5, max: -0.5 },
+      { min: 1, max: 1 }
+    ]);
+    expect(buildWaveformPeaks({ ...source, length: 0 }, 8)).toEqual([]);
+  });
+
   it("aggregates dense peaks into the available full-range columns", () => {
     const peaks = [
       { max: 1, min: -1 },

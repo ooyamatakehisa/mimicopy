@@ -16,7 +16,7 @@ export async function decodePeaksFromArrayBuffer(
 
     return {
       duration: audioBuffer.duration,
-      peaks: buildWaveformPeaks(audioBuffer, 4_800)
+      peaks: buildWaveformPeaks(audioBuffer)
     };
   } finally {
     await audioContext.close();
