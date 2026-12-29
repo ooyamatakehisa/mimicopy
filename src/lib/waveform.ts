@@ -1,16 +1,18 @@
+import type { BeatPoint } from "./beats";
+
 export type WaveformPeak = {
   min: number;
   max: number;
 };
 
 export const waveformZoomLevels = [
-  1, 2, 4, 8, 12, 16, 20, 24, 28, 32
+  1, 2, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128
 ] as const;
 
 export type WaveformZoom = (typeof waveformZoomLevels)[number];
 export type WaveformZoomDirection = "in" | "out";
 export const minWaveformZoom = waveformZoomLevels[0];
-export const maxWaveformZoom = waveformZoomLevels.at(-1) ?? 32;
+export const maxWaveformZoom = waveformZoomLevels[waveformZoomLevels.length - 1];
 
 export type WaveformRange = {
   end: number;
@@ -246,6 +248,35 @@ export function timeToWaveformPercent(time: number, range: WaveformRange) {
     100,
     Math.max(0, ((time - range.start) / visibleDuration) * 100)
   );
+}
+
+export function getWaveformBeatLines(
+  beats: readonly BeatPoint[],
+  range: WaveformRange,
+  width: number
+) {
+  const lines: { x: number; isDownbeat: boolean; compact: boolean }[] = [];
+  if (width < 1 || range.end <= range.start) return lines;
+
+  const pixelsPerSecond = width / (range.end - range.start);
+  let lastX = -Infinity;
+  for (const [index, beat] of beats.entries()) {
+    if (beat.time < range.start || beat.time > range.end) continue;
+
+    // Use neighboring beats even across viewport edges so panning keeps the
+    // same grid. When beats crowd together, give bar lines priority.
+    const before = beats[index - 1]?.time ?? -Infinity;
+    const after = beats[index + 1]?.time ?? Infinity;
+    const spacing = Math.min(beat.time - before, after - beat.time) * pixelsPerSecond;
+    const compact = spacing < 9;
+    if (compact && !beat.isDownbeat) continue;
+
+    const x = Math.min(width - 1, Math.round((beat.time - range.start) * pixelsPerSecond));
+    if (x - lastX < 6) continue;
+    lines.push({ x, isDownbeat: beat.isDownbeat, compact });
+    lastX = x;
+  }
+  return lines;
 }
 
 export function waveformPercentToTime(

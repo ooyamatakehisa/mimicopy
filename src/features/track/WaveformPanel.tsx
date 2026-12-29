@@ -5,6 +5,7 @@ import type { Marker } from "../../lib/markers";
 import { clampTime, formatTime } from "../../lib/playback";
 import {
   aggregateVisibleWaveformPeaks,
+  getWaveformBeatLines,
   timeToWaveformPercent,
   waveformPercentToTime,
   type WaveformPeak,
@@ -50,26 +51,29 @@ function drawBeatGridLines({
     return;
   }
 
-  let drawnBeatCount = 0;
-
-  for (const beat of beatGrid.beats) {
-    if (beat.time < waveformRange.start || beat.time > waveformRange.end) {
+  const lines = getWaveformBeatLines(beatGrid.beats, waveformRange, width);
+  for (const { x, isDownbeat, compact } of lines) {
+    if (compact) {
+      context.fillStyle = "rgba(255, 190, 115, 0.48)";
+      context.fillRect(x, 0, 1, height);
       continue;
     }
 
-    if (drawnBeatCount >= 2000) {
-      return;
+    // A dark edge keeps the grid visible on loud peaks as well as quiet gaps.
+    if (isDownbeat) {
+      context.fillStyle = "rgba(7, 16, 15, 0.8)";
+      context.fillRect(x - 2, 0, 4, height);
+      context.fillRect(x - 5, 0, 10, 6);
+      context.fillStyle = "#ffbb70";
+      context.fillRect(x - 1, 0, 2, height);
+      context.fillRect(x - 4, 0, 8, 5);
+    } else {
+      // Dashes distinguish ordinary beats from the solid white playhead.
+      context.fillStyle = "rgba(7, 16, 15, 0.66)";
+      for (let y = 0; y < height; y += 10) context.fillRect(x - 1, y, 2, 6);
+      context.fillStyle = "rgba(255, 255, 255, 0.85)";
+      for (let y = 0; y < height; y += 10) context.fillRect(x, y, 1, 6);
     }
-
-    const x = Math.round(
-      (timeToWaveformPercent(beat.time, waveformRange) / 100) * width
-    );
-
-    context.fillStyle = beat.isDownbeat
-      ? "rgba(255, 138, 101, 0.64)"
-      : "rgba(244, 247, 245, 0.2)";
-    context.fillRect(x, 0, beat.isDownbeat ? 2 : 1, height);
-    drawnBeatCount += 1;
   }
 }
 
@@ -270,9 +274,9 @@ export function WaveformPanel({
     context.clearRect(0, 0, cssWidth, cssHeight);
 
     const gradient = context.createLinearGradient(0, 0, cssWidth, cssHeight);
-    gradient.addColorStop(0, "#00a99d");
-    gradient.addColorStop(0.5, "#3a86ff");
-    gradient.addColorStop(1, "#ff6b4a");
+    gradient.addColorStop(0, "#4be6c8");
+    gradient.addColorStop(0.5, "#38b9c8");
+    gradient.addColorStop(1, "#769cff");
 
     context.fillStyle = "rgba(255, 255, 255, 0.035)";
     context.fillRect(0, 0, cssWidth, cssHeight);
@@ -328,7 +332,7 @@ export function WaveformPanel({
 
       <div
         ref={waveformRef}
-        className="waveformSurface relative m-2 touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(rgba(244,247,245,0.045)_1px,transparent_1px),linear-gradient(90deg,rgba(244,247,245,0.045)_1px,transparent_1px),linear-gradient(180deg,#111816_0%,#070908_100%)] bg-[length:auto,auto,100%_25%,84px_100%,auto] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-[clamp(320px,48vh,580px)]"
+        className="waveformSurface relative m-2 touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(180deg,#111816_0%,#070908_100%)] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-[clamp(320px,48vh,580px)]"
         role="slider"
         aria-label="再生位置"
         aria-valuemin={0}
@@ -345,7 +349,14 @@ export function WaveformPanel({
         }}
         tabIndex={0}
       >
-        <canvas ref={canvasRef} className="block size-full" />
+        <canvas
+          ref={canvasRef}
+          className={cn(
+            "block size-full",
+            !beatGrid?.beats.length &&
+              "bg-[repeating-linear-gradient(90deg,rgba(244,247,245,0.045)_0_1px,transparent_1px_84px)]"
+          )}
+        />
         {visibleMarkers.map((marker) => (
           <WaveformMarker
             key={marker.id}
@@ -362,7 +373,7 @@ export function WaveformPanel({
           />
         ))}
         {currentTime >= waveformRange.start && currentTime <= waveformRange.end ? <div
-          className="pointer-events-none absolute inset-y-0 left-[var(--playhead-left)] z-30 w-0.5 bg-teal shadow-[0_0_0_1px_rgba(7,16,15,0.78),0_0_24px_rgba(67,224,202,0.48)]"
+          className="pointer-events-none absolute inset-y-0 left-[var(--playhead-left)] z-30 w-0.5 bg-white shadow-[0_0_0_1px_rgba(7,16,15,0.78),0_0_24px_rgba(67,224,202,0.48)]"
           style={playheadStyle}
         /> : null}
       </div>
