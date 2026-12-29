@@ -48,21 +48,25 @@ type PeakSource = {
 
 export function buildWaveformPeaks(
   source: PeakSource,
-  sampleCount: number
+  sampleCount = 1_200 * maxWaveformZoom
 ): WaveformPeak[] {
-  const peakCount = Math.max(1, Math.floor(sampleCount));
-  const blockSize = Math.max(1, Math.floor(source.length / peakCount));
+  if (source.length === 0 || source.numberOfChannels === 0) return [];
+
+  const peakCount = Math.min(source.length, Math.max(1, Math.floor(sampleCount)));
+  const channels = Array.from(
+    { length: source.numberOfChannels },
+    (_, channel) => source.getChannelData(channel)
+  );
   const peaks: WaveformPeak[] = [];
 
   for (let peakIndex = 0; peakIndex < peakCount; peakIndex += 1) {
-    const start = peakIndex * blockSize;
-    const end = Math.min(source.length, start + blockSize);
+    // Proportional boundaries keep the grid aligned through the final sample.
+    const start = Math.floor((peakIndex * source.length) / peakCount);
+    const end = Math.floor(((peakIndex + 1) * source.length) / peakCount);
     let min = 1;
     let max = -1;
 
-    for (let channel = 0; channel < source.numberOfChannels; channel += 1) {
-      const data = source.getChannelData(channel);
-
+    for (const data of channels) {
       for (let index = start; index < end; index += 1) {
         const value = data[index] ?? 0;
         min = Math.min(min, value);
