@@ -120,14 +120,22 @@ When importing a YouTube URL, choose either `音源分離なし` or one target:
 - ギター
 - ピアノ
 
-The original MP3 becomes available first. If a stem was requested, the track
-page polls the background job until both separated MP3s are ready. While the
-job is running, it shows completed and total audio segments, percentage, and
-an estimated remaining time. The mixer then plays the original, requested
-stem, and the sum of every other stem together with independent volume, mute,
-and solo controls.
+The original MP3 is playable immediately. During separation the mixer shows
+progress, estimated time remaining and the playable time from the start.
+Choose `ギターを試聴` (or the selected instrument) to solo that part and use
+the usual mixer and playback controls. If the cursor is beyond the available
+audio, preview starts at the beginning. Playback waits for more audio at the
+frontier and resumes as it arrives. Choose `原音に戻る` to access the entire
+original again. Separated MP3 downloads become available on completion.
 
-The TypeScript API only queues the requested outputs and stores their status.
+The separator appends only finalized samples to a temporary six-channel
+PCM WAV in the shared media directory. The default four-second windows
+overlap by one second, so the first window normally publishes three seconds.
+The API streams byte ranges as they become available. The preview takes
+about 32 MB per minute of processed audio, supports tracks up to two hours
+and is removed when separation finishes or fails. Both the API and separator
+need the preview changes. Older separators still produce the final mix.
+
 All model loading, STFT/iSTFT, OpenVINO inference, and MP3 encoding live in the
 isolated `services/stem-separator` Python container. The container uses the
 official BS-RoFormer SW 6-stem FP16 ONNX model. A single inference reconstructs

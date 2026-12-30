@@ -27,6 +27,7 @@ export type TrackSeparation = {
   error: string | null;
   mediaUrl: string | null;
   progress: SeparationProgress | null;
+  previewSeconds?: number;
   remainderMediaUrl: string | null;
   status: SeparationStatus;
   targetStem: StemName;
@@ -47,6 +48,11 @@ export function isStemName(value: unknown): value is StemName {
     typeof value === "string" &&
     stemNames.some((stemName) => stemName === value)
   );
+}
+
+/** Leave a little decoded audio after a seek so the browser can prime. */
+export function previewSeekLimit(seconds: number) {
+  return Math.max(0, seconds - 0.25);
 }
 
 export function formatEstimatedRemainingTime(seconds: number | null) {

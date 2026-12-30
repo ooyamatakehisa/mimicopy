@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -397,6 +397,39 @@ describe("YouTube stem separation API", () => {
         totalSegments: 5
       });
 
+      const trackUrl = `${baseUrl}/api/tracks/${body.track.id}`;
+      const previewUrl = `${trackUrl}/preview.wav`;
+      expect((await fetch(previewUrl)).status).toBe(404);
+      const preview = path.join(storageDir, "media", `.${separationCalls[0].outputFilename}.preview.wav`);
+      const wav = Buffer.alloc(44 + 44_100 * 12);
+      wav.write("RIFF");
+      wav.writeUInt32LE(wav.length + 12 - 8, 4);
+      wav.write("WAVEfmt ", 8);
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(6, 22);
+      wav.writeUInt32LE(44_100, 24);
+      wav.writeUInt32LE(44_100 * 12, 28);
+      wav.writeUInt16LE(12, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write("data", 36);
+      wav.writeUInt32LE(wav.length + 12 - 44, 40);
+      await writeFile(preview, wav);
+      await expect(fetch(trackUrl).then((r) => r.json())).resolves.toMatchObject({
+        track: { separation: { previewSeconds: 1, mediaUrl: null, remainderMediaUrl: null } }
+      });
+      const invalid = await fetch(previewUrl, { headers: { Range: "bytes=9999999-" } });
+      expect(invalid.status).toBe(416);
+      const stream = await fetch(previewUrl, { headers: { Range: `bytes=${wav.length - 12}-` } });
+      expect(stream.status).toBe(206);
+      expect(stream.headers.get("content-length")).toBe("24");
+      expect(stream.headers.get("cache-control")).toBe("no-store");
+      const reader = stream.body!.getReader();
+      expect((await reader.read()).value).toEqual(new Uint8Array(12));
+      await appendFile(preview, Buffer.alloc(12, 42));
+      expect((await reader.read()).value).toEqual(new Uint8Array(12).fill(42));
+      expect((await reader.read()).done).toBe(true);
+
       finishSeparation?.();
 
       await vi.waitFor(async () => {
@@ -418,6 +451,7 @@ describe("YouTube stem separation API", () => {
         };
 
         expect(completedTrack.track.separation.status).toBe("completed");
+        expect((await fetch(previewUrl)).status).toBe(404);
         expect(completedTrack.track.separation.mediaUrl).toMatch(
           /^\/media\/.+-guitar\.mp3$/
         );
