@@ -11,6 +11,8 @@ import numpy as np
 import soundfile as sf
 from openvino import CompiledModel, Core
 
+from .preview import PreviewWriter, mixer_preview
+
 
 SAMPLE_RATE: Final = 44_100
 CHUNK_SAMPLES: Final = 176_400
@@ -323,32 +325,34 @@ class StemSeparator:
         ) as directory:
             working_dir = Path(directory)
             audio = decode_audio(input_path, working_dir)
-            separated, remainder = self._separate_target_and_remainder(
-                audio,
-                target_stem,
-                on_progress=on_progress,
-            )
-            if not np.isfinite(separated).all() or not np.isfinite(
-                remainder
-            ).all():
-                raise RuntimeError("Separated audio contains NaN or Inf values.")
-            try:
-                encode_mp3(
-                    separated,
-                    output_path,
-                    working_dir,
-                    "target.wav",
+            with mixer_preview(output_path, len(audio), SAMPLE_RATE) as preview:
+                separated, remainder = self._separate_target_and_remainder(
+                    audio,
+                    target_stem,
+                    on_progress=on_progress,
+                    on_preview=preview,
                 )
-                encode_mp3(
-                    remainder,
-                    remainder_output_path,
-                    working_dir,
-                    "remainder.wav",
-                )
-            except Exception:
-                output_path.unlink(missing_ok=True)
-                remainder_output_path.unlink(missing_ok=True)
-                raise
+                if not np.isfinite(separated).all() or not np.isfinite(
+                    remainder
+                ).all():
+                    raise RuntimeError("Separated audio contains NaN or Inf values.")
+                try:
+                    encode_mp3(
+                        separated,
+                        output_path,
+                        working_dir,
+                        "target.wav",
+                    )
+                    encode_mp3(
+                        remainder,
+                        remainder_output_path,
+                        working_dir,
+                        "remainder.wav",
+                    )
+                except Exception:
+                    output_path.unlink(missing_ok=True)
+                    remainder_output_path.unlink(missing_ok=True)
+                    raise
 
         return time.monotonic() - started
 
@@ -358,6 +362,7 @@ class StemSeparator:
         target_stem: str,
         *,
         on_progress: SeparationProgressCallback | None = None,
+        on_preview: PreviewWriter | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         target_index = STEM_NAMES.index(target_stem)
         overlap_samples = int(CHUNK_SAMPLES * self.overlap)
@@ -489,6 +494,15 @@ class StemSeparator:
             remainder_output[:, start : start + length] += (
                 remainder[:, :length] * weights[None, :]
             )
+            if on_preview is not None:
+                # Future segments may still change every sample from their
+                # start onwards. The end-aligned final step can be irregular.
+                end = starts[segment_index + 1] if segment_index + 1 < len(starts) else sample_count
+                on_preview(
+                    audio[start:end],
+                    target_output[:, start:end],
+                    remainder_output[:, start:end],
+                )
             print(
                 f"{target_stem} segment {segment_index + 1}/{len(starts)} "
                 f"{segment_result} in "

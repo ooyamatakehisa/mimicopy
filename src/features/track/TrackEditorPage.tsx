@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { AppHeader } from "../../components/layout/AppHeader";
@@ -15,6 +16,8 @@ import {
   retryTrackBeatAnalysis,
   trackQueryKey
 } from "../../lib/api";
+import { previewSeekLimit } from "../../lib/separation";
+import type { MixerState } from "../../lib/mixer";
 import type { DecodedAudio } from "../../lib/audio";
 import type { TrackDetail } from "../../lib/library";
 import { useAutoNextTrack } from "./useAutoNextTrack";
@@ -66,10 +69,7 @@ export function TrackEditorPage({
     refetchInterval: (query) => {
       const separation = query.state.data?.separation;
 
-      return separation?.status === "queued" ||
-        separation?.status === "running"
-        ? 3000
-        : false;
+      return separation?.status === "running" ? 1000 : separation?.status === "queued" ? 3000 : false;
     }
   });
   const track = trackQuery.data ?? null;
@@ -216,7 +216,16 @@ function TrackEditor({
   const beatGrid = beatGridQuery.data?.beatGrid ?? null;
   const autoNext = useAutoNextTrack(sequence);
   const settings = useTrackSettings();
+  const [beforePreview, setBeforePreview] = useState<MixerState | null>(null);
+  const [previewWaiting, setPreviewWaiting] = useState(false);
+  const previewSeconds = track.separation?.previewSeconds;
+  // The worker unlinks the temporary file before the API sees completion.
+  // Keep the open stream through that poll and while the final mix is built.
+  const previewing = beforePreview !== null && !mixerMediaUrl && !mixerPreparationFailed &&
+    (track.separation?.status === "running" || track.separation?.status === "completed");
+  const mixerReady = Boolean(mixerMediaUrl) || previewing;
   const playback = usePlaybackState({
+    seekLimit: previewing && previewSeconds ? previewSeekLimit(previewSeconds) : undefined,
     initialDuration: decoded.duration || track.duration,
     playbackRate: settings.playbackRate,
     setPlaybackRate: settings.setPlaybackRate,
@@ -224,16 +233,34 @@ function TrackEditor({
     trackId: track.id,
     onPlaybackEnded: autoNext.onPlaybackEnded
   });
-  const mixer = useStemMixer(settings.channels, settings.setChannels, Boolean(mixerMediaUrl));
+  const mixer = useStemMixer(settings.channels, settings.setChannels, mixerReady);
   const transpose = useTranspose(settings.semitones, settings.setSemitones);
-  const playbackMediaUrl = mixerMediaUrl ?? track.mediaUrl;
+  const playbackMediaUrl = previewing
+    ? `/api/tracks/${encodeURIComponent(track.id)}/preview.wav`
+    : mixerMediaUrl ?? track.mediaUrl;
+  const togglePreview = () => {
+    setPreviewWaiting(false);
+    if (beforePreview) {
+      settings.setChannels(beforePreview);
+      setBeforePreview(null);
+      return;
+    }
+    if (!previewSeconds) return;
+    if (playback.currentTime >= previewSeekLimit(previewSeconds)) playback.seekTo(0);
+    setBeforePreview(settings.channels);
+    settings.setChannels(({ original, stem, remainder }) => ({
+      original: { ...original, solo: false },
+      stem: { ...stem, solo: true, muted: false, volume: stem.volume || 1 },
+      remainder: { ...remainder, solo: false }
+    }));
+  };
   const pitchShift = useAudioPitchShift({
     playback,
     mediaUrl: playbackMediaUrl,
     originalVolume: mixer.originalVolume,
     stemVolume: mixer.stemVolume,
     remainderVolume: mixer.remainderVolume,
-    isMultichannel: Boolean(mixerMediaUrl),
+    isMultichannel: mixerReady,
     semitones: transpose.semitones
   });
   const markers = useMarkersState({
@@ -284,7 +311,11 @@ function TrackEditor({
   return (
     <>
       <PlaybackAudio key={playbackMediaUrl} mediaUrl={playbackMediaUrl} playback={playback}
-        autoPlay={sequence?.autoPlayRequested === true && Boolean(pitchShift.audioContext) && !hasPendingMixer}
+        ready={Boolean(pitchShift.audioContext)}
+        onPreviewWaiting={previewing ? setPreviewWaiting : undefined}
+        autoPlay={sequence?.autoPlayRequested === true && !hasPendingMixer}
+        resumeOnMount={previewing || (beforePreview !== null && Boolean(mixerMediaUrl) &&
+          (playback.isPlaying || playback.isPlayPending))}
         onAutoPlayConsumed={sequence?.consumeAutoPlay} />
       <KeyboardShortcuts markers={markers} playback={playback} />
       <Surface
@@ -305,7 +336,10 @@ function TrackEditor({
           {track.separation ? (
             <StemMixer
               mixer={mixer}
-              mixerReady={Boolean(mixerMediaUrl)}
+              mixerReady={mixerReady}
+              previewing={previewing}
+              waitingForPreview={previewing && playback.isPlaying && previewWaiting}
+              onTogglePreview={togglePreview}
               preparationMessage={mixerPreparationMessage}
               preparationFailed={mixerPreparationFailed}
               originalMediaUrl={track.mediaUrl}

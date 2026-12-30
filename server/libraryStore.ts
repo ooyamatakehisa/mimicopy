@@ -1,3 +1,4 @@
+import { previewSeconds } from "./mixerPreview.js";
 import { migrateTrackOrder, reorderTrackScope } from "./trackOrder.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
@@ -47,6 +48,7 @@ export type LibrarySeparation = {
   error: string | null;
   mediaUrl: string | null;
   progress: LibrarySeparationProgress | null;
+  previewSeconds?: number;
   remainderMediaUrl: string | null;
   status: LibrarySeparationStatus;
   targetStem: StemName;
@@ -535,7 +537,13 @@ export class LibraryStore {
       )
       .get(trackId);
 
-    return row ? rowToSeparation(row) : null;
+    if (!row) return null;
+    const separation = rowToSeparation(row);
+    if (separation.status === "running" && separation.progress?.completedSegments) {
+      const seconds = previewSeconds(this.mediaDir, requireString(row, "media_filename"));
+      if (seconds > 0) separation.previewSeconds = seconds;
+    }
+    return separation;
   }
 
   getSeparationMediaFilenames(trackId: string) {

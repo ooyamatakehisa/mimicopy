@@ -2,18 +2,33 @@ import { useEffect, useRef } from "react";
 import type { PlaybackState } from "./usePlaybackState";
 
 /** Key this component by media URL so a replacement gets its own source node. */
-export function PlaybackAudio({ mediaUrl, playback, autoPlay = false, onAutoPlayConsumed }: {
+export function PlaybackAudio({
+  mediaUrl, playback, ready, autoPlay = false, resumeOnMount = false, onAutoPlayConsumed, onPreviewWaiting
+}: {
   mediaUrl: string;
   playback: PlaybackState;
+  ready: boolean;
   autoPlay?: boolean;
+  resumeOnMount?: boolean;
   onAutoPlayConsumed?: () => void;
+  onPreviewWaiting?: (waiting: boolean) => void;
 }) {
   const { audioRef, bindAudio, isPlaying, markPaused, markEnded, markPlaying, playbackRate,
     togglePlayback, reportMediaError, restoreMetadata, restoreSeeked, syncMediaDuration, syncMediaTime, syncPlaybackRate } = playback;
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (audio) return bindAudio(audio);
+    if (!audio) return;
+    const release = bindAudio(audio);
+    return () => {
+      release();
+      // A paused, detached preview can otherwise keep fetching until the
+      // whole job finishes, exhausting the browser's connection pool.
+      if (!audio.isConnected && audio.src.endsWith("/preview.wav")) {
+        audio.removeAttribute("src");
+        audio.load();
+      }
+    };
   }, [audioRef, bindAudio]);
 
   useEffect(() => {
@@ -36,14 +51,16 @@ export function PlaybackAudio({ mediaUrl, playback, autoPlay = false, onAutoPlay
     return () => cancelAnimationFrame(frame);
   }, [audioRef, isPlaying, syncMediaTime]);
 
+  // bindAudio resets playback state before the replacement graph is ready.
+  const resume = useRef(resumeOnMount);
   const autoPlayStarted = useRef(false);
   useEffect(() => {
-    if (!autoPlay || autoPlayStarted.current ||
+    if (!ready || (!autoPlay && !resume.current) || autoPlayStarted.current ||
         playback.audioProcessingRef.current?.element !== audioRef.current) return;
     autoPlayStarted.current = true;
-    onAutoPlayConsumed?.();
+    if (autoPlay) onAutoPlayConsumed?.();
     togglePlayback();
-  }, [autoPlay, audioRef, onAutoPlayConsumed, playback.audioProcessingRef, togglePlayback]);
+  }, [autoPlay, audioRef, onAutoPlayConsumed, playback.audioProcessingRef, ready, togglePlayback]);
 
   return (
     <audio
@@ -59,7 +76,12 @@ export function PlaybackAudio({ mediaUrl, playback, autoPlay = false, onAutoPlay
       onSeeked={(event) => restoreSeeked(event.currentTarget)}
       onEnded={markEnded}
       onError={() => reportMediaError("音源")}
-      onPause={markPaused}
+      onWaiting={() => onPreviewWaiting?.(true)}
+      onPlaying={() => onPreviewWaiting?.(false)}
+      onPause={() => {
+        onPreviewWaiting?.(false);
+        markPaused();
+      }}
       onPlay={markPlaying}
       onTimeUpdate={(event) => syncMediaTime(event.currentTarget.currentTime)}
     />

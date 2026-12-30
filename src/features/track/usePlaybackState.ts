@@ -43,6 +43,7 @@ function applyNativePlaybackRate(audio: HTMLMediaElement, rate: PlaybackRate) {
 
 export function usePlaybackState({
   initialDuration,
+  seekLimit,
   playbackRate,
   setPlaybackRate,
   trackDuration,
@@ -50,6 +51,7 @@ export function usePlaybackState({
   onPlaybackEnded
 }: {
   initialDuration: number;
+  seekLimit?: number;
   playbackRate: PlaybackRate;
   setPlaybackRate: Dispatch<SetStateAction<PlaybackRate>>;
   trackDuration: number;
@@ -111,6 +113,7 @@ export function usePlaybackState({
     pendingDrainRef.current = null;
   }, []);
 
+  const isPreview = seekLimit !== undefined;
   const audiblePosition = useCallback((audio: HTMLAudioElement, nativeTime = audio.currentTime) => {
     const drain = pendingDrainRef.current;
     if (drain?.audio === audio) {
@@ -119,8 +122,11 @@ export function usePlaybackState({
     }
     const processing = audioProcessingRef.current;
     const latency = processing?.element === audio ? processing.latencySeconds : 0;
-    return clampTime(Math.max(audibleAnchorRef.current, nativeTime - audio.playbackRate * latency), audio.duration);
-  }, []);
+    // WebKit can report an earlier clock while waiting for more WAV data.
+    // Explicit seeks reset the cursor in beginRestore.
+    const anchor = isPreview ? Math.max(cursorRef.current, audibleAnchorRef.current) : audibleAnchorRef.current;
+    return clampTime(Math.max(anchor, nativeTime - audio.playbackRate * latency), audio.duration);
+  }, [isPreview]);
 
   const silenceProcessing = useCallback((audio: HTMLMediaElement) => {
     const processing = audioProcessingRef.current;
@@ -311,11 +317,12 @@ export function usePlaybackState({
   }, [beginRestore, clearDrain, clearRestore, silenceProcessing]);
 
   const seekTo = useCallback((time: number) => {
-    const target = clampTime(time, duration);
+    // The preview header spans the whole track, even while it is growing.
+    const target = Math.min(clampTime(time, duration), seekLimit ?? Infinity);
     const audio = audioRef.current;
     if (audio) beginRestore(audio, target, playRequestedRef.current, true);
     else publishTime(target);
-  }, [beginRestore, duration, publishTime]);
+  }, [beginRestore, duration, publishTime, seekLimit]);
 
   const seekBySeconds = useCallback((deltaSeconds: number) => {
     seekTo(seekBy(cursorRef.current, deltaSeconds, duration));

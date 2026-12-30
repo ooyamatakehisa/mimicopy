@@ -62,13 +62,13 @@ function processing(element: HTMLMediaElement) {
 }
 
 const disposeBindings: (() => void)[] = [];
-function setup() {
+function setup(seekLimit?: number) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onPlaybackEnded = vi.fn();
   const hook = renderHook(() => {
     const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(defaultPlaybackRate);
     return usePlaybackState({
-      initialDuration: 30, playbackRate, setPlaybackRate,
+      initialDuration: 30, playbackRate, setPlaybackRate, seekLimit,
       trackDuration: 30, trackId: "test", onPlaybackEnded
     });
   }, {
@@ -100,6 +100,21 @@ afterEach(() => {
 });
 
 describe("playback restoration", () => {
+  it("keeps a stalled preview cursor steady and limits only explicit seeks", () => {
+    const { result, original } = setup(5.75);
+    act(() => result.current.togglePlayback());
+    original.setTime(5.9);
+    act(() => result.current.syncMediaTime(5.9));
+    original.setTime(3.4);
+    act(() => result.current.syncMediaTime(3.4));
+    expect(result.current.currentTime).toBe(5.9);
+    expect(result.current.duration).toBe(30);
+    act(() => result.current.seekBySeconds(10));
+    expect(result.current.currentTime).toBe(5.75);
+    act(() => result.current.seekTo(1));
+    expect(result.current.currentTime).toBe(1);
+  });
+
   it("starts the first play and context synchronously without reloading", () => {
     const { result, original, resume } = setup();
     const control = processing(original.element);

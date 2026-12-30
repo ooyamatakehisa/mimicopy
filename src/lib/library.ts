@@ -114,6 +114,7 @@ function parseTrackSeparation(value: unknown): TrackSeparation | null {
       : parseSeparationProgress(value.progress);
   const remainderMediaUrlValue = value.remainderMediaUrl;
   const status = readString(value, "status");
+  const previewSeconds = readNumber(value, "previewSeconds");
   const targetStem = readString(value, "targetStem");
   const updatedAt = readString(value, "updatedAt");
 
@@ -140,6 +141,7 @@ function parseTrackSeparation(value: unknown): TrackSeparation | null {
     error: errorValue,
     mediaUrl: mediaUrlValue,
     progress,
+    ...(status === "running" && previewSeconds && previewSeconds > 0 ? { previewSeconds } : {}),
     remainderMediaUrl: remainderMediaUrlValue,
     status,
     targetStem,

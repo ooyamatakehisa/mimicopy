@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { generateMixerMedia } from "../server/mixerMedia";
 
 const realYoutubeUrl =
@@ -687,7 +687,20 @@ test("shares track settings through the detail URL", async ({ page }) => {
   expect(new URL(page.url()).searchParams.get("speed")).toBe("0.5");
 });
 
-test("shows stem separation progress and remaining time", async ({ page }) => {
+async function serveSeekableAudio(route: Route) {
+  const isMixer = route.request().url().endsWith(".wav");
+  const buffer = isMixer ? mixerWav : sourceMp3;
+  const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
+  const start = range ? Number(range[1]) : 0;
+  const end = range?.[2] ? Math.min(Number(range[2]), buffer.length - 1) : buffer.length - 1;
+  await route.fulfill({
+    body: buffer.subarray(start, end + 1), contentType: isMixer ? "audio/wav" : "audio/mpeg",
+    status: range ? 206 : 200,
+    headers: { "accept-ranges": "bytes", ...(range ? { "content-range": `bytes ${start}-${end}/${buffer.length}` } : {}) }
+  });
+}
+
+test("shows stem separation progress and previews available audio until completion", async ({ page }) => {
   const now = new Date().toISOString();
   const track = {
     createdAt: now,
@@ -716,13 +729,19 @@ test("shows stem separation progress and remaining time", async ({ page }) => {
     updatedAt: now
   };
 
+  let previewSeconds = 0;
+  let completed = false;
   await page.route("**/api/tracks/e2e-progress-track", async (route) => {
-    await route.fulfill({
-      body: JSON.stringify({ track }),
-      contentType: "application/json",
-      status: 200
-    });
+    const separation = completed
+      ? { ...track.separation, status: "completed", mediaUrl: "/media/stem.mp3",
+          remainderMediaUrl: "/media/rest.mp3" }
+      : { ...track.separation, previewSeconds };
+    await route.fulfill({ json: { track: { ...track, separation } } });
   });
+  await page.route("**/api/tracks/e2e-progress-track/preview.wav", serveSeekableAudio);
+  await page.route("**/api/tracks/e2e-progress-track/mixer", (route) =>
+    route.fulfill({ json: { mediaUrl: "/media/complete.wav" } }));
+  await page.route("**/media/complete.wav", serveSeekableAudio);
   await page.route(
     "**/api/tracks/e2e-progress-track/beat-grid",
     async (route) => {
@@ -733,13 +752,7 @@ test("shows stem separation progress and remaining time", async ({ page }) => {
       });
     }
   );
-  await page.route("**/media/e2e-progress.mp3", async (route) => {
-    await route.fulfill({
-      body: sourceMp3,
-      contentType: "audio/mpeg",
-      status: 200
-    });
-  });
+  await page.route("**/media/e2e-progress.mp3", serveSeekableAudio);
 
   await page.goto("/tracks/e2e-progress-track");
 
@@ -752,6 +765,49 @@ test("shows stem separation progress and remaining time", async ({ page }) => {
     "aria-valuenow",
     "40"
   );
+  const preview = page.getByRole("button", { name: "ギターを試聴" });
+  const audio = page.locator("audio");
+  const time = () => audio.evaluate((element: HTMLAudioElement) => element.currentTime);
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByTitle("ギターをソロ")).toBeDisabled();
+  previewSeconds = 6;
+  await expect(page.getByText("0:06 まで試聴可能")).toBeVisible();
+  await expect(audio).toHaveAttribute("src", track.mediaUrl);
+  await page.keyboard.press("l");
+  await expect.poll(time).toBeCloseTo(10, 1);
+  await preview.click();
+  await expect(audio).toHaveAttribute("src", /preview\.wav$/);
+  await expect(page.getByTitle("ギターをソロ")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTitle("ギター以外をミュート")).toBeEnabled();
+  await expect(page.getByRole("link", { name: "ギターをダウンロード" })).toHaveCount(0);
+  await expect.poll(time).toBeGreaterThan(0.15);
+  expect(await time()).toBeLessThan(6);
+  const initialAudio = await audio.elementHandle();
+  previewSeconds = 9;
+  await expect(page.getByText("0:09 まで試聴可能")).toBeVisible();
+  expect(await initialAudio?.evaluate((element) => element.isConnected)).toBe(true);
+  await page.keyboard.press("k");
+  await expect(page.getByTitle("再生", { exact: true })).toBeVisible();
+  await page.keyboard.press("l");
+  await expect.poll(time).toBeCloseTo(8.75, 1);
+  await page.getByRole("button", { name: "原音に戻る" }).click();
+  await expect(audio).toHaveAttribute("src", track.mediaUrl);
+  await expect(page.getByTitle("ギターをソロ")).toBeDisabled();
+  await page.keyboard.press("0");
+  await expect.poll(time).toBeCloseTo(0, 1);
+  await preview.click();
+  await expect.poll(time).toBeGreaterThan(0.2);
+  // The separator removes its temporary file before the next status poll.
+  const streaming = await audio.elementHandle();
+  previewSeconds = 0;
+  await expect(page.getByText("全曲のミックスを準備中…")).toBeVisible();
+  expect(await streaming?.evaluate((element) => element.isConnected)).toBe(true);
+  completed = true;
+  await expect(audio).toHaveAttribute("src", "/media/complete.wav");
+  await expect(page.getByRole("link", { name: "ギターをダウンロード" })).toBeVisible();
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByTitle("ギターをソロ")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(time).toBeGreaterThan(1.5);
 });
 
 test("converts a real playlist-backed YouTube URL", async ({ page }) => {
@@ -1019,18 +1075,7 @@ async function mockPlaybackQueue(page: Page) {
     await new Promise((resolve) => setTimeout(resolve, 500));
     await route.fulfill({ json: { mediaUrl: "/media/queue-mixer.wav" } });
   });
-  await page.route("**/media/queue-*", async (route) => {
-    const isMixer = route.request().url().endsWith(".wav");
-    const buffer = isMixer ? mixerWav : sourceMp3;
-    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
-    const start = range ? Number(range[1]) : 0;
-    const end = range?.[2] ? Math.min(Number(range[2]), buffer.length - 1) : buffer.length - 1;
-    await route.fulfill({
-      body: buffer.subarray(start, end + 1), contentType: isMixer ? "audio/wav" : "audio/mpeg",
-      status: range ? 206 : 200,
-      headers: { "accept-ranges": "bytes", ...(range ? { "content-range": `bytes ${start}-${end}/${buffer.length}` } : {}) }
-    });
-  });
+  await page.route("**/media/queue-*", serveSeekableAudio);
 }
 
 async function playEnding(page: Page) {

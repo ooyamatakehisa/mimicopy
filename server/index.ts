@@ -15,6 +15,7 @@ import {
   type BeatGrid
 } from "./beatAnalysis.js";
 import { installGlobalHttpDispatcher } from "./httpDispatcher.js";
+import { serveMixerPreview } from "./mixerPreview.js";
 import { createMixerMediaService, MixerMediaError } from "./mixerMedia.js";
 import {
   createLibraryStore,
@@ -650,6 +651,14 @@ export function createApp(options: CreateAppOptions = {}) {
       response.json({ tracks: store.listTracks() });
     }
   );
+
+  app.get("/api/tracks/:trackId/preview.wav", async (request, response) => {
+    try {
+      await serveMixerPreview(store, getTrackId(request), request, response);
+    } catch (error) {
+      sendError(response, error, "Could not stream preview audio.");
+    }
+  });
 
   app.get(
     "/api/tracks/:trackId/mixer",

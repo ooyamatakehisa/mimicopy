@@ -3,6 +3,7 @@ import {
   AudioLines,
   ChevronDown,
   Download,
+  Headphones,
   LoaderCircle,
   Volume2,
   VolumeX
@@ -11,6 +12,7 @@ import { Button, buttonVariants } from "../../components/ui/Button";
 import { getTrackAudioDownloadFilename } from "../../lib/audioDownload";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { cn } from "../../lib/cn";
+import { formatTime } from "../../lib/playback";
 import type { MixerChannelId } from "../../lib/mixer";
 import {
   formatEstimatedRemainingTime,
@@ -22,6 +24,9 @@ import type { StemMixerState } from "./useStemMixer";
 type StemMixerProps = {
   mixer: StemMixerState;
   mixerReady: boolean;
+  previewing: boolean;
+  waitingForPreview: boolean;
+  onTogglePreview: () => void;
   preparationMessage: string | null;
   preparationFailed: boolean;
   originalMediaUrl: string;
@@ -32,6 +37,9 @@ type StemMixerProps = {
 export function StemMixer({
   mixer,
   mixerReady,
+  previewing,
+  waitingForPreview,
+  onTogglePreview,
   preparationMessage,
   preparationFailed,
   originalMediaUrl,
@@ -67,6 +75,26 @@ export function StemMixer({
           Audio mixer
           <ChevronDown aria-hidden="true" size={18} className={cn("ml-auto", isExpanded && "rotate-180")} />
         </button>
+        {previewing || separation.previewSeconds ? (
+          <div className="flex items-center gap-2 max-lg:order-last max-lg:w-full max-lg:pb-2">
+            <Button
+              size="sm"
+              className="max-lg:h-11"
+              variant="accent"
+              onClick={onTogglePreview}
+            >
+              <Headphones aria-hidden="true" size={16} />
+              {previewing ? "原音に戻る" : `${stemLabels[separation.targetStem]}を試聴`}
+            </Button>
+            <span className="text-xs tabular-nums text-muted">
+              {!separation.previewSeconds
+                ? "全曲のミックスを準備中…"
+                : waitingForPreview
+                  ? "次の区間を待っています…"
+                  : `${formatTime(separation.previewSeconds)} まで試聴可能`}
+            </span>
+          </div>
+        ) : null}
         <SeparationStatus separation={separation} />
       </div>
       <div id={channelsId} className={cn("grid-cols-3 gap-3 lg:grid max-lg:grid-cols-1 max-lg:pt-2", isExpanded ? "grid" : "hidden")}>
@@ -98,7 +126,7 @@ export function StemMixer({
                 }
               : null
           }
-          disabled={!stemReady || !mixerReady}
+          disabled={!mixerReady}
           label={stemLabels[separation.targetStem]}
           mixer={mixer}
         />
@@ -116,12 +144,12 @@ export function StemMixer({
                 }
               : null
           }
-          disabled={!remainderReady || !mixerReady}
+          disabled={!mixerReady}
           label={`${stemLabels[separation.targetStem]}以外`}
           mixer={mixer}
         />
       </div>
-      {preparationMessage ? (
+      {preparationMessage && !previewing ? (
         <p role={preparationFailed ? "alert" : "status"}
           className={cn("px-1 text-sm", preparationFailed ? "text-danger" : "text-muted")}>
           {preparationMessage}
