@@ -59,7 +59,7 @@ export function TrackOrderEditor({ tracks, scope, onDone }: {
             await queryClient.invalidateQueries({ queryKey: tracksQueryKey });
             onDone();
           }}>{mutation.isError ? "一覧に戻る" : "キャンセル"}</Button>
-          <Button variant="accent" disabled={!changed || mutation.isPending} onClick={() => mutation.mutate({
+          <Button data-event="orderSave" variant="accent" disabled={!changed || mutation.isPending} onClick={() => mutation.mutate({
             scope, previousTrackIds: original.map((track) => track.id), trackIds
           })}>{mutation.isPending ? "保存中…" : "曲順を保存"}</Button>
         </div>

@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { recordUsage } from "../usage/usage";
 import type { BeatGrid } from "../../lib/beats";
 import { cn } from "../../lib/cn";
 import type { Marker } from "../../lib/markers";
@@ -167,6 +168,7 @@ export function WaveformPanel({
 
       const ratio = clampTime((clientX - bounds.left) / bounds.width, 1);
 
+      recordUsage("waveSeek", "gesture");
       seekTo(waveformPercentToTime(ratio, waveformRange, duration));
     },
     [duration, seekTo, waveformRange]
@@ -345,7 +347,7 @@ export function WaveformPanel({
 
   return (
     <section
-      className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/8 bg-white/[0.04]"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-surface"
       aria-label="Waveform"
       onKeyDown={(event) => {
         if (trim.draft && event.key === "Escape") closeTrim(false);
@@ -365,10 +367,10 @@ export function WaveformPanel({
           <Scissors size={15} />{trim.draft ? "編集中" : trimmed ? "トリミング済み" : "トリミング"}
         </Button>
       </div>
-      <div className={cn("relative m-2", trim.draft && "mx-8")}>
+      <div className={cn("relative m-2 flex flex-col lg:flex-1", trim.draft && "mx-8")}>
       <div
         ref={waveformRef} inert={locked}
-        className="waveformSurface relative touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(180deg,#111816_0%,#070908_100%)] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-[clamp(320px,48vh,580px)]"
+        className="waveformSurface relative touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(180deg,#111816_0%,#070908_100%)] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-auto lg:min-h-[220px] lg:flex-1"
         role="slider"
         aria-label="再生位置"
         aria-valuemin={0}
@@ -388,7 +390,7 @@ export function WaveformPanel({
         <canvas
           ref={canvasRef}
           className={cn(
-            "block size-full",
+            "absolute inset-0 block size-full",
             !beatGrid?.beats.length &&
               "bg-[repeating-linear-gradient(90deg,rgba(244,247,245,0.045)_0_1px,transparent_1px_84px)]"
           )}
@@ -416,20 +418,25 @@ export function WaveformPanel({
       {trim.draft && <TrimHandles draft={trim.draft} setDraft={trim.setDraft}
         duration={duration} viewport={waveformRange} />}
       </div>
+      {!canPan && (
+        <div aria-hidden="true" className="mx-3 mb-2 hidden justify-between font-mono text-xs text-muted lg:flex">
+          {[0, 1, 2, 3, 4].map((tick) => <span key={tick}>{formatTime(duration * tick / 4)}</span>)}
+        </div>
+      )}
       {recordingPanel}
       {canPan ? (
         <div className="mx-2 mb-1 flex min-h-11 items-center justify-between gap-1">
-          <IconButton className="size-11" title="波形を左へ" disabled={waveformRange.start <= 0} onClick={() => panWaveform(-0.5)}>
+          <IconButton className="size-11" data-event="panLeft" title="波形を左へ" disabled={waveformRange.start <= 0} onClick={() => panWaveform(-0.5)}>
             <ChevronLeft size={18} />
           </IconButton>
           <output aria-label="波形の表示範囲" aria-live="off" className="min-w-0 text-xs tabular-nums text-muted">
             {formatTime(waveformRange.start)} – {formatTime(waveformRange.end)}
           </output>
-          <IconButton className="size-11" title="再生位置を追従" aria-pressed={isFollowingPlayback}
+          <IconButton className="size-11" data-event="follow" title="再生位置を追従" aria-pressed={isFollowingPlayback}
             variant={isFollowingPlayback ? "accent" : "secondary"} onClick={followPlayback}>
             <LocateFixed size={18} />
           </IconButton>
-          <IconButton className="size-11" title="波形を右へ" disabled={waveformRange.end >= duration} onClick={() => panWaveform(0.5)}>
+          <IconButton className="size-11" data-event="panRight" title="波形を右へ" disabled={waveformRange.end >= duration} onClick={() => panWaveform(0.5)}>
             <ChevronRight size={18} />
           </IconButton>
         </div>

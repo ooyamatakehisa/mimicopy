@@ -445,7 +445,7 @@ test("loads audio and supports the main playback and marker workflow", async ({
   await expect(page.getByLabel("Practice cue time")).toHaveValue("0:00");
   await page.screenshot({ path: testInfo.outputPath("mobile-marker-320.png"), fullPage: true });
   await page.getByTitle("マーカー削除").click();
-  await expect(page.getByText("No markers")).toBeVisible();
+  await expect(page.getByText("マーカーはまだありません")).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.getByTitle("再生").focus();
   await page.keyboard.press("ArrowRight");
@@ -458,7 +458,7 @@ test("loads audio and supports the main playback and marker workflow", async ({
   )).toBeCloseTo(5, 1);
   await page.getByTitle("マーカー削除").focus();
   await page.keyboard.press("Alt+Enter");
-  await expect(page.getByText("No markers")).toBeVisible();
+  await expect(page.getByText("マーカーはまだありません")).toBeVisible();
 
   expect(trackId).toBeTruthy();
   await page.goto(`/tracks/${trackId}`);
@@ -1463,4 +1463,72 @@ test("keeps playback available after microphone permission is denied", async ({ 
   await expect(page.getByRole("alert")).toContainText("マイクの使用を許可");
   await page.keyboard.press("Space");
   await expect(page.getByTitle("停止", { exact: true })).toBeEnabled();
+});
+
+test("keeps a compact header through slow media, failure and retry", async ({ page }, testInfo) => {
+  await mockPlaybackQueue(page);
+  let rejectLoad!: () => void;
+  const delay = new Promise<void>((resolve) => { rejectLoad = resolve; });
+  await page.route("**/media/queue-first.mp3", async (route) => {
+    await delay;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await page.goto("/");
+  await expect(page.getByTitle("Queue first を開く")).toBeVisible();
+  await page.keyboard.press("/");
+  await expect(page.getByLabel("曲を検索")).toBeFocused();
+  await page.keyboard.type("Queue first");
+  await page.getByTitle("Queue first を開く").click();
+  await expect(page.getByRole("status")).toContainText("音源と波形");
+  const heading = page.getByLabel("曲の情報");
+  const height = () => heading.evaluate((node) => node.getBoundingClientRect().height);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1349, height: 929 }]) {
+    await page.setViewportSize(viewport);
+    expect(await height()).toBeLessThan(90);
+    await expect(heading).toContainText("Queue first");
+  }
+  await page.screenshot({ path: testInfo.outputPath("loading.png") });
+  const loadingHeight = await height();
+  rejectLoad();
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(await height()).toEqual(loadingHeight);
+  await page.getByRole("button", { name: "もう一度試す" }).click();
+  await expect(page.getByTitle("再生", { exact: true })).toBeEnabled();
+  expect(await height()).toEqual(loadingHeight);
+  await expectWaveformCanvas(page);
+  await expect(page.getByTitle("再生", { exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(929);
+});
+
+test("keeps reports private and sends only anonymous actions and transitions", async ({ page, request }) => {
+  await mockPlaybackQueue(page);
+  const events: { action: string; source: string; previous: string | null; ms: number }[] = [];
+  await page.route("**/api/usage**", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    events.push(...route.request().postDataJSON());
+    await route.fulfill({ status: 204 });
+  });
+  await page.goto("/");
+  await page.getByTitle("Queue first を開く").click();
+  await page.getByTitle("5秒進む").click();
+  await page.getByTitle("5秒進む").click();
+  await page.keyboard.press("ArrowRight");
+  await page.getByTitle("ライブラリへ戻る").click();
+  await expect(page.getByTitle("Queue first を開く")).toBeVisible();
+  await expect(page.getByText("利用状況")).toHaveCount(0);
+  expect((await request.get("/api/usage?days=7")).status()).toBe(404);
+  await expect.poll(() => events.some((event) => event.action === "back")).toBe(true);
+  expect(events.filter((event) => event.action === "forward5").map((event) => event.source))
+    .toEqual(["button", "button", "shortcut"]);
+  expect(events.find((event) => event.source === "shortcut")?.previous).toBe("forward5");
+  expect(events.filter((event) => event.action === "ready")).toHaveLength(1);
+  expect(JSON.stringify(events)).not.toContain("Queue first");
+  for (const event of events) expect(Object.keys(event).sort()).toEqual(["action", "layout", "ms", "previous", "source"]);
+  const before = events.length;
+  await page.evaluate(() => localStorage.setItem("mimicopy.usage", "off"));
+  await page.reload();
+  await page.getByTitle("一覧を更新").click();
+  await page.evaluate(() => window.dispatchEvent(new Event("mimicopy:flush")));
+  await page.waitForLoadState("networkidle");
+  expect(events).toHaveLength(before);
 });

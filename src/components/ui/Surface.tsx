@@ -15,7 +15,7 @@ export function Surface({
   return (
     <Component
       className={cn(
-        "min-w-0 rounded-[2rem] border border-white/10 bg-surface/82 shadow-soft backdrop-blur-2xl",
+        "min-w-0 rounded-xl border border-line bg-surface",
         className
       )}
       {...props}
@@ -25,7 +25,7 @@ export function Surface({
   );
 }
 
-type SectionHeaderProps = HTMLAttributes<HTMLDivElement> & {
+type SectionHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   action?: ReactNode;
   description?: ReactNode;
   title: ReactNode;

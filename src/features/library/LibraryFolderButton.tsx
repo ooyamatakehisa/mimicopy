@@ -51,7 +51,7 @@ export function LibraryFolderButton({
     <button
       ref={ref}
       type="button"
-      title={name}
+      data-event="folder" title={name}
       aria-current={active ? "page" : undefined}
       data-drop-active={isDropTarget || undefined}
       className={cn(
