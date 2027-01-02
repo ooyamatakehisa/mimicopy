@@ -58,6 +58,7 @@ function createTrack(overrides: Partial<TrackDetail> = {}): TrackDetail {
 }
 
 function expectTrackEditorLoaded(title: string) {
+  expect(screen.getByRole("slider", { name: "再生位置" })).toBeVisible();
   expect(
     within(screen.getByLabelText("Audio editor")).getByRole("heading", {
       name: title
@@ -202,7 +203,7 @@ describe("App", () => {
 
     expect(screen.getByRole("heading", { name: "Mimicopy" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Library" })).toBeVisible();
-    expect(screen.getByPlaceholderText("https://www.youtube.com/watch?v=...")).toBeVisible();
+    expect(screen.getByLabelText("YouTube URL")).toBeVisible();
   });
 
   it("opens a saved mp3 from the library", async () => {

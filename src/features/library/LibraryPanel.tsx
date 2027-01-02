@@ -1,3 +1,5 @@
+import { formatTime } from "../../lib/playback";
+import { recordUsage } from "../usage/usage";
 import type { PlaybackQueue } from "../../lib/playbackQueue";
 import { useDragDropMonitor } from "@dnd-kit/react";
 import { getTrackMove } from "../../lib/libraryDrag";
@@ -42,6 +44,19 @@ export function LibraryPanel({
   const orderTrigger = useRef<HTMLButtonElement>(null);
   const wasOrdering = useRef(false);
   const [search, setSearch] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const focusSearch = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+          event.defaultPrevented || searchInput.current?.disabled || document.querySelector("dialog[open]") ||
+          (event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable]"))) return;
+      event.preventDefault();
+      searchInput.current?.focus();
+      recordUsage("search", "shortcut");
+    };
+    window.addEventListener("keydown", focusSearch);
+    return () => window.removeEventListener("keydown", focusSearch);
+  }, []);
   const [selection, setSelection] = useState<string[]>([]);
   const [movingIds, setMovingIds] = useState<string[] | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -119,6 +134,7 @@ export function LibraryPanel({
         operation.source?.element instanceof HTMLElement
           ? operation.source.element
           : null;
+      recordUsage("drop", "gesture");
       folders.moveMutation.mutate(move, { onSuccess: () => finishMove(true) });
     }
   });
@@ -128,33 +144,59 @@ export function LibraryPanel({
       aria-label="Saved MP3 library"
       aria-busy={isLoading}
     >
-      <div className="flex flex-wrap items-center justify-between gap-4 px-5 pb-5 pt-7 sm:px-7">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6">
         <div className="min-w-0 flex-1 max-sm:basis-full">
           <h2
             ref={headingRef}
             tabIndex={-1}
-            className="break-words text-2xl font-semibold tracking-tight outline-none"
+            className="break-words text-xl font-semibold tracking-tight outline-none"
           >
             {title}
           </h2>
-          <p className="mt-2 text-sm text-muted">
-            {scopedTracks.length} 曲
+          <p className="mt-1 text-xs tabular-nums text-muted">
+            {search.trim() && `${visibleTracks.length} / `}{scopedTracks.length} 曲
+            {visibleTracks.length > 0 && ` · 合計 ${formatTime(visibleTracks.reduce((sum, track) => sum + track.duration, 0))}`}
             {scope === "unfiled" && " · まだフォルダに入っていない曲"}
           </p>
         </div>
+        <div className="relative min-w-0 max-sm:flex-1 sm:w-[min(30vw,360px)]">
+          <Search className="pointer-events-none absolute left-3 top-3.5 text-muted" size={16} />
+          <TextInput
+            ref={searchInput}
+            type="search"
+            aria-label="曲を検索"
+            aria-keyshortcuts="/"
+            placeholder="曲名で検索"
+            className="w-full rounded-lg bg-surface-soft pl-9 pr-8 placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+            value={search}
+            disabled={isOrdering || Boolean(movingIds) || folders.moveMutation.isPending}
+            onChange={(event) => {
+              if (!search && event.target.value) recordUsage("search", "gesture");
+              setSearch(event.target.value);
+              setSelection([]);
+            }}
+          />
+          {search ? (
+            <IconButton className="absolute right-1 top-1 size-9 border-none bg-transparent shadow-none"
+              title="検索をクリア" data-event="clear" disabled={Boolean(movingIds) || folders.moveMutation.isPending}
+              onClick={() => { setSearch(""); searchInput.current?.focus(); }}>
+              <X size={16} />
+            </IconButton>
+          ) : <kbd className="pointer-events-none absolute right-3 top-3 hidden lg:block">/</kbd>}
+        </div>
         <Button
-          ref={orderTrigger}
+          data-event="order" ref={orderTrigger}
           size="sm"
-          className="max-sm:h-11"
+          className="h-11 max-sm:min-w-0 max-sm:px-2 max-[400px]:w-11"
           disabled={isOrdering || scopedTracks.length < 2 || isLoading || Boolean(movingIds) || folders.moveMutation.isPending || Boolean(search.trim())}
           title={search.trim() ? "検索を解除すると並べ替えできます" : "曲順を並べ替え"}
           onClick={() => { setSelection([]); setIsOrdering(true); }}
         >
           <ArrowDownUp size={16} />
-          並べ替え
+          <span className="max-[400px]:sr-only">並べ替え</span>
         </Button>
         <IconButton
-          title="一覧を更新"
+          data-event="refresh" title="一覧を更新"
           disabled={isLoading || isOrdering}
           onClick={() => {
             void folders.refresh();
@@ -175,25 +217,6 @@ export function LibraryPanel({
             />
           </div>
         )}
-      </div>
-      <div className="relative mx-5 mb-5 sm:mx-7">
-        <Search
-          className="pointer-events-none absolute left-3 top-3 text-muted"
-          size={18}
-          aria-hidden="true"
-        />
-        <TextInput
-          type="search"
-          aria-label="曲を検索"
-          placeholder="曲名で検索"
-          className="w-full rounded-lg pl-10 placeholder:text-muted"
-          value={search}
-          disabled={isOrdering || Boolean(movingIds) || folders.moveMutation.isPending}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setSelection([]);
-          }}
-        />
       </div>
       {search.trim() && scopedTracks.length > 1 && (
         <p className="px-5 pb-4 text-sm text-muted sm:px-7">並べ替えるには検索を解除してください。</p>
@@ -245,7 +268,7 @@ export function LibraryPanel({
       ) : missingFolder ? (
         <div className="px-7 py-16 text-center">
           <h3 className="font-medium">このフォルダは見つかりません</h3>
-          <p className="mt-2 text-sm text-muted">
+          <p className="mt-1 text-xs tabular-nums text-muted">
             削除された可能性があります。すべての曲から探してください。
           </p>
           <Button className="mt-5" onClick={() => onNavigate("all")}>
@@ -271,7 +294,7 @@ export function LibraryPanel({
                   size="sm"
                   variant="accent"
                   disabled={folders.moveMutation.isPending}
-                  onClick={() => beginMove(selectedIds)}
+                  data-event="moveMany" onClick={() => beginMove(selectedIds)}
                 >
                   <FolderInput size={16} />
                   選択した曲を移動
@@ -287,12 +310,12 @@ export function LibraryPanel({
             )
           )}
           {visibleTracks.length > 0 ? (
-            <div className="px-5 sm:px-7">
-              <div className="library-track-row border-b border-line py-3 text-xs text-muted">
+            <div className="px-4 sm:px-6">
+              <div className="library-track-row border-y border-line bg-surface-soft py-2.5 text-xs text-muted">
                 <input
                   type="checkbox"
-                  className="library-checkbox"
-                  aria-label="表示中の曲をすべて選択"
+                  className="library-checkbox ml-1"
+                  data-event="selectAll" aria-label="表示中の曲をすべて選択"
                   checked={allSelected}
                   disabled={
                     Boolean(movingIds) || folders.moveMutation.isPending
@@ -308,11 +331,11 @@ export function LibraryPanel({
                     )
                   }
                 />
-                <span>曲名</span>
+                <span className="lg:pl-7">曲名</span>
                 <span className="hidden lg:block">フォルダ</span>
                 <span className="hidden text-right sm:block">時間</span>
                 <span className="hidden text-right xl:block">更新日</span>
-                <span className="text-right">操作</span>
+                <span className="text-center">操作</span>
               </div>
               <div
                 className={
@@ -403,7 +426,7 @@ export function LibraryPanel({
                           : "「すべての曲」で曲を選び、このフォルダへ移動できます。"}
                   </p>
                   {search ? (
-                    <Button className="mt-2" onClick={() => setSearch("")}>
+                    <Button className="mt-2" data-event="clear" onClick={() => setSearch("")}>
                       検索を解除
                     </Button>
                   ) : (

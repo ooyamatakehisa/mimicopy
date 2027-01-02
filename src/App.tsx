@@ -1,3 +1,4 @@
+import { UsageCollector } from "./features/usage/usage";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -32,6 +33,7 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <UsageCollector />
       <BrowserRouter>
         <AppRoutes />
       </BrowserRouter>
@@ -45,10 +47,10 @@ function AppRoutes() {
   return (
     <main
       className={cn(
-        "grid min-h-screen content-start gap-4 p-5 max-sm:gap-3 max-sm:p-3",
+        "mx-auto min-h-dvh max-w-[1800px] gap-3 p-4 max-sm:p-2.5",
         isTrackRoute
-          ? "grid-rows-[minmax(0,1fr)_auto] max-lg:grid-rows-none"
-          : "grid-rows-[auto_minmax(0,1fr)]"
+          ? "flex flex-col"
+          : "grid grid-rows-[auto_1fr]"
       )}
     >
       <Routes>

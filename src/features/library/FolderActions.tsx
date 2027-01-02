@@ -40,7 +40,7 @@ export function FolderActions({
     <div>
       <div className="flex flex-wrap gap-2">
         <Button
-          ref={renameRef}
+          data-event="renameFolder" ref={renameRef}
           size="sm"
           disabled={
             folders.deleteMutation.isPending || folders.saveMutation.isPending
@@ -55,7 +55,7 @@ export function FolderActions({
         </Button>
         <Button
           size="sm"
-          variant="danger"
+          data-event="deleteFolder" variant="danger"
           disabled={
             folders.deleteMutation.isPending || folders.saveMutation.isPending
           }

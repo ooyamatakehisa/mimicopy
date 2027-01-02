@@ -1,4 +1,5 @@
 import { previewSeconds } from "./mixerPreview.js";
+import { createUsageStore } from "./usage.js";
 import { migrateTrackOrder, reorderTrackScope } from "./trackOrder.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
@@ -377,6 +378,7 @@ export class LibraryFolderError extends Error {
 
 export class LibraryStore {
   readonly mediaDir: string;
+  readonly usage: ReturnType<typeof createUsageStore>;
 
   #database: DatabaseSync;
 
@@ -387,6 +389,7 @@ export class LibraryStore {
     this.mediaDir = options.mediaDir;
     this.#database = new DatabaseSync(options.databasePath);
     createSchema(this.#database);
+    this.usage = createUsageStore(this.#database);
   }
 
   close() {
