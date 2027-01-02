@@ -25,6 +25,7 @@ type StemMixerProps = {
   mixer: StemMixerState;
   mixerReady: boolean;
   previewing: boolean;
+  previewLocked?: boolean;
   previewDisabledReason: string | null;
   waitingForPreview: boolean;
   onTogglePreview: () => void;
@@ -39,6 +40,7 @@ export function StemMixer({
   mixer,
   mixerReady,
   previewing,
+  previewLocked,
   previewDisabledReason,
   waitingForPreview,
   onTogglePreview,
@@ -83,7 +85,7 @@ export function StemMixer({
               size="sm"
               className="max-lg:h-11"
               variant="accent"
-              disabled={Boolean(previewDisabledReason) && !previewing}
+              disabled={previewLocked || (Boolean(previewDisabledReason) && !previewing)}
               onClick={onTogglePreview}
             >
               <Headphones aria-hidden="true" size={16} />

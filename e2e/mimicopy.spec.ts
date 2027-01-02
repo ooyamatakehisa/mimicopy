@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { chromium, expect, test, type Page, type Route } from "@playwright/test";
 import { generateMixerMedia } from "../server/mixerMedia";
 
 const realYoutubeUrl =
@@ -1242,3 +1242,225 @@ for (const scope of ["all", "folder", "search"] as const) {
     }
   });
 }
+
+test("measures loopback, records, adjusts and recalls a local take", async ({ page }, testInfo) => {
+  // Return the real Web Audio probe through a delayed MediaStream. No physical
+  // microphone, permission prompt or external sound source is needed.
+  await page.addInitScript(() => {
+    const original = AudioContext.prototype.createMediaElementSource;
+    const start = AudioBufferSourceNode.prototype.start;
+    // Tap only the take's final output to verify the audible gain while playing.
+    const createShaper = AudioContext.prototype.createWaveShaper;
+    AudioContext.prototype.createWaveShaper = function() {
+      const shaper = createShaper.call(this);
+      const analyser = this.createAnalyser();
+      shaper.connect(analyser);
+      const data = new Float32Array(analyser.fftSize);
+      setInterval(() => {
+        analyser.getFloatTimeDomainData(data);
+        document.body.dataset.takePeak = String(Math.max(...data));
+      }, 40);
+      return shaper;
+    };
+    let ctx: AudioContext;
+    let input: MediaStreamAudioDestinationNode;
+    AudioContext.prototype.createMediaElementSource = function(element) {
+      const source = original.call(this, element);
+      ctx = source.context as AudioContext;
+      return source;
+    };
+    AudioBufferSourceNode.prototype.start = function(when, offset, duration) {
+      if (this.buffer && this.buffer.duration < 0.03) {
+        const delay = ctx.createDelay();
+        delay.delayTime.value = 0.043;
+        this.connect(delay).connect(input);
+      } else if (this.buffer && this.buffer.duration > 0.3) {
+        const samples = this.buffer.getChannelData(0);
+        if (samples.some(x => Math.abs(x) > 0.01)) document.body.dataset.playedTake = "yes";
+      }
+      start.call(this, when, offset, duration);
+    };
+    Object.defineProperty(navigator, "mediaDevices", { value: new EventTarget() });
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      input = ctx.createMediaStreamDestination();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.025;
+      osc.connect(gain).connect(input);
+      osc.start();
+      const track = input.stream.getAudioTracks()[0];
+      track.addEventListener("mute", () => osc.stop());
+      const device = typeof constraints?.audio === "object" ? constraints.audio.deviceId : undefined;
+      const id = device && typeof device === "object" && "exact" in device && typeof device.exact === "string"
+        ? device.exact : "Microphone A";
+      track.getSettings = () => ({ deviceId: id });
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        document.body.dataset.micStopped = "yes";
+        stop();
+      };
+      return input.stream;
+    };
+    navigator.mediaDevices.enumerateDevices = async () =>
+      ["Microphone A", "Microphone B"].map(label => ({ kind: "audioinput", label, deviceId: label } as MediaDeviceInfo));
+  });
+  await mockYoutubeConversion(page);
+  await page.goto("/tracks/e2e-youtube-track");
+  await expect(page.getByTitle("原音をミュート")).toBeEnabled();
+  const panel = page.getByLabel("録音パネル");
+  await page.getByRole("button", { name: "録音", exact: true }).click();
+  await panel.getByText("マイクをオン").click();
+  const settings = panel.getByTitle("録音設定");
+  const count = panel.getByRole("switch", { name: "カウントイン" });
+  await expect(count).toBeChecked();
+  await expect(panel.getByLabel("カウントインのテンポ")).toHaveCount(0);
+  await settings.click();
+  await panel.getByLabel("入力デバイス").selectOption("Microphone B");
+  await expect(panel.getByLabel("入力デバイス")).toHaveValue("Microphone B");
+  await expect(panel.getByRole("meter")).not.toHaveAttribute("aria-valuenow", "-60");
+  await panel.getByText("遅延を測定").click();
+  await panel.getByText("テスト音を測定中…").waitFor();
+  await panel.getByText("遅延を測定").waitFor();
+  await expect(panel.getByText(/次の録音の補正.*-\d+ ms/)).toBeVisible();
+  const ms = Number((await panel.getByText(/^次の録音の補正 /).innerText()).match(/\d+/)?.[0]);
+  expect(ms).toBeGreaterThanOrEqual(42);
+  expect(ms).toBeLessThan(100);
+  await settings.click();
+  await panel.getByText("録音開始").click();
+  await expect(panel.getByRole("status")).toContainText("カウントイン");
+  await panel.getByText("キャンセル").click();
+  await expect(panel.getByLabel("録音波形")).toHaveCount(0);
+  await panel.getByText("録音開始").click();
+  await expect(panel.getByText("録音中")).toBeVisible();
+  await expect(panel.getByLabel("録音波形")).toBeVisible();
+  await page.waitForTimeout(2400);
+  await page.screenshot({ path: testInfo.outputPath("recording.png"), fullPage: true });
+  await panel.getByText("録音停止").click();
+  const volume = panel.getByRole("slider", { name: "録音の音量" });
+  await expect(volume).toHaveValue("0");
+  await expect(panel.getByText("WAV保存")).toHaveCount(0);
+  await expect(panel.getByTitle("録音を削除")).toHaveCount(0);
+  await volume.press("ArrowRight");
+  await expect(volume).toHaveValue("1");
+  await expect(page.getByLabel("再生位置")).toHaveAttribute("aria-valuenow", "0");
+  await volume.press("End");
+  await expect(volume).toHaveValue("40");
+  await panel.getByTitle("録音の音量を0 dBに戻す").click();
+  await expect(volume).toHaveValue("0");
+  await volume.fill("20");
+  await count.press("Space");
+  await expect(count).not.toBeChecked();
+  await page.screenshot({ path: testInfo.outputPath("volume.png"), fullPage: true, animations: "disabled" });
+  await settings.click();
+  await panel.getByLabel("カウントインの拍数").selectOption("8");
+  await expect(count).not.toBeChecked();
+  await panel.getByTitle("10 ms 早める").click();
+  await expect(panel.getByText(`録音位置 ${-ms - 10} ms`)).toBeVisible();
+  const wav = page.waitForEvent("download");
+  await panel.getByText("WAV保存").click();
+  const bytes = await readFile(await (await wav).path());
+  expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
+  expect(bytes.length).toBeGreaterThan(30000);
+  let peak = 0;
+  for (let i = 44; i < bytes.length; i += 2) peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
+  expect(peak / 32768).toBeCloseTo(0.025, 2);
+  await panel.getByTitle("マイクをオフ").click();
+  await expect(page.locator("body")).toHaveAttribute("data-mic-stopped", "yes");
+  await page.reload();
+  await page.getByRole("button", { name: /録音/ }).first().click();
+  await expect(volume).toHaveValue("20");
+  await expect(count).not.toBeChecked();
+  await expect(count).toHaveText("8カウント");
+  await page.getByTitle("再生", { exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-played-take", "yes");
+  const outputPeak = () => page.evaluate(() => Number(document.body.dataset.takePeak));
+  await expect.poll(outputPeak, { intervals: [50] }).toBeCloseTo(0.25, 1);
+  await volume.fill("40");
+  await expect.poll(outputPeak, { intervals: [50] }).toBeGreaterThan(0.9);
+  expect(await outputPeak()).toBeLessThanOrEqual(1.001);
+  await volume.fill("0");
+  await expect.poll(outputPeak, { intervals: [50] }).toBeCloseTo(0.025, 2);
+  await page.keyboard.press("Space");
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.screenshot({ path: testInfo.outputPath("review-mobile.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await panel.getByText("マイクをオン").click();
+  await panel.getByRole("meter").waitFor();
+  await settings.click();
+  await expect(panel.getByText(`録音位置 ${-ms - 10} ms`)).toBeVisible();
+  await expect(panel.getByText("次の録音の補正 未測定")).toBeVisible();
+  await panel.getByLabel("入力デバイス").selectOption("Microphone B");
+  await expect(panel.getByText(`次の録音の補正 ${-ms - 10} ms`)).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("recording-settings.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  page.once("dialog", dialog => void dialog.accept());
+  await panel.getByTitle("録音を削除").click();
+  await expect(volume).toHaveCount(0);
+});
+
+test("captures Chromium input at half speed, stops at the end and retains the take on cancellation", async ({ baseURL, browserName }) => {
+  test.skip(browserName !== "chromium", "Uses Chromium's virtual audio device.");
+  const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+  try {
+    const page = await browser.newPage({ baseURL });
+    await mockYoutubeConversion(page);
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem("trim-test")) {
+        localStorage.setItem("mimicopy:trim:e2e-youtube-track", JSON.stringify({ start: 2, end: 19 }));
+        sessionStorage.setItem("trim-test", "yes");
+      }
+    });
+    await page.goto("/tracks/e2e-youtube-track");
+    await expect(page.getByTitle("原音をミュート")).toBeEnabled();
+    await page.getByTitle("速度を下げる").click();
+    await page.getByTitle("速度を下げる").click();
+    await page.keyboard.press("l");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByLabel("再生位置")).toHaveAttribute("aria-valuenow", "15");
+    await page.getByRole("button", { name: "録音", exact: true }).click();
+    const panel = page.getByLabel("録音パネル");
+    await panel.getByText("マイクをオン").click();
+    const count = panel.getByRole("switch", { name: "カウントイン" });
+    await count.click();
+    await expect(count).not.toBeChecked();
+    await panel.getByText("録音開始").click();
+    await expect(panel.getByText("録音中")).toBeVisible();
+    await expect(page.getByRole("button", { name: "トリミング済み" })).toBeDisabled();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Shift+Period");
+    await expect(panel.getByLabel("録音の音量", { exact: true })).toBeVisible({ timeout: 16000 });
+    await panel.getByTitle("録音設定").click();
+    await expect(panel.getByText(/0:(03|04|05) · 0.5x/)).toBeVisible();
+    await panel.getByTitle("録音設定").click();
+    await expect(panel.getByText("0:15 へ")).toBeVisible();
+    await count.click();
+    page.once("dialog", dialog => void dialog.accept());
+    await panel.getByText("録音開始").click();
+    await expect(panel.getByText("キャンセル")).toBeVisible();
+    await page.keyboard.press("Space");
+    await expect(panel.getByLabel("録音の音量", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "録音", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    await page.evaluate(() => localStorage.removeItem("mimicopy:trim:e2e-youtube-track"));
+    await page.reload();
+    await page.getByRole("button", { name: /録音/ }).first().click();
+    await expect(panel.getByText("0:17 へ")).toBeVisible();
+  } finally {
+    await browser.close();
+  }
+});
+
+test("keeps playback available after microphone permission is denied", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { value: new EventTarget() });
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException("denied", "NotAllowedError"); };
+  });
+  await mockYoutubeConversion(page);
+  await page.goto("/tracks/e2e-youtube-track");
+  await expect(page.getByTitle("原音をミュート")).toBeEnabled();
+  await page.getByRole("button", { name: "録音", exact: true }).click();
+  await page.getByText("マイクをオン").click();
+  await expect(page.getByRole("alert")).toContainText("マイクの使用を許可");
+  await page.keyboard.press("Space");
+  await expect(page.getByTitle("停止", { exact: true })).toBeEnabled();
+});

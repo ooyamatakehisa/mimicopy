@@ -1,3 +1,4 @@
+import { saveTake } from "../../lib/recording/storage";
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -138,6 +139,7 @@ export function useLibraryState({
 
       try {
         await deleteMutation.mutateAsync(trackId);
+        void saveTake(trackId, null).catch(() => { /* Local storage may be unavailable. */ });
         removeCachedTrack(queryClient, trackId);
         setNotice({
           loadState: "ready",
