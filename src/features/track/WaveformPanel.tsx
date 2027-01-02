@@ -12,11 +12,21 @@ import {
   type WaveformRange
 } from "../../lib/waveform";
 import type { DynamicStyle } from "./types";
-import { ChevronLeft, ChevronRight, LocateFixed } from "lucide-react";
-import { IconButton } from "../../components/ui/Button";
+import { ChevronLeft, ChevronRight, LocateFixed, Scissors } from "lucide-react";
+import { formatTrimTime } from "../../lib/trim";
+import { TrimControls, TrimHandles } from "./TrimControls";
+import { Button, IconButton } from "../../components/ui/Button";
 import { useWaveformGestures } from "./useWaveformGestures";
 
 type WaveformPanelProps = {
+  sourceDuration: number;
+  sourceStart: number;
+  trim: {
+    draft: WaveformRange | null;
+    setDraft: (next: WaveformRange) => void;
+    onOpen: () => void;
+    onClose: (apply: boolean) => void;
+  };
   beatGrid: BeatGrid | null;
   currentTime: number;
   duration: number;
@@ -93,6 +103,7 @@ function getWaveformInteractionBounds(
 }
 
 export function WaveformPanel({
+  sourceStart, sourceDuration, trim,
   beatGrid,
   currentTime,
   duration,
@@ -109,6 +120,12 @@ export function WaveformPanel({
   followPlayback,
   isFollowingPlayback
 }: WaveformPanelProps) {
+  const trimButton = useRef<HTMLButtonElement>(null);
+  const trimmed = sourceStart > 0 || duration < sourceDuration;
+  const closeTrim = (apply: boolean) => {
+    trim.onClose(apply);
+    trimButton.current?.focus({ preventScroll: true });
+  };
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const waveformRef = useRef<HTMLDivElement>(null);
   const draggingMarkerIdRef = useRef<string | null>(null);
@@ -273,6 +290,7 @@ export function WaveformPanel({
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     context.clearRect(0, 0, cssWidth, cssHeight);
 
+    const sourceRange = { start: sourceStart + waveformRange.start, end: sourceStart + waveformRange.end };
     const gradient = context.createLinearGradient(0, 0, cssWidth, cssHeight);
     gradient.addColorStop(0, "#4be6c8");
     gradient.addColorStop(0.5, "#38b9c8");
@@ -287,9 +305,9 @@ export function WaveformPanel({
     } else {
       const visiblePeaks = aggregateVisibleWaveformPeaks({
         columnCount: cssWidth,
-        duration,
+        duration: sourceDuration,
         peaks,
-        range: waveformRange
+        range: sourceRange
       });
 
       if (visiblePeaks.length === 0) {
@@ -318,21 +336,37 @@ export function WaveformPanel({
       beatGrid,
       context,
       height: cssHeight,
-      waveformRange,
+      waveformRange: sourceRange,
       width: cssWidth
     });
-  }, [beatGrid, duration, peaks, waveformRange, waveformSize]);
+  }, [beatGrid, sourceDuration, sourceStart, peaks, waveformRange, waveformSize]);
 
   return (
     <section
       className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-white/8 bg-white/[0.04]"
       aria-label="Waveform"
+      onKeyDown={(event) => {
+        if (trim.draft && event.key === "Escape") closeTrim(false);
+      }}
     >
       {message ? <p role="alert" className="mx-4 mt-3 text-sm text-danger">{message}</p> : null}
 
+      <div className="flex items-center justify-end gap-2 px-2 pt-2">
+        {trim.draft && <output className="mr-auto pl-1 text-xs tabular-nums text-muted">
+          選択範囲 <strong className="text-teal">{formatTrimTime(trim.draft.end - trim.draft.start)}</strong>
+          <span className="ml-3 hidden sm:inline">元の音源は変更されません</span>
+        </output>}
+        <Button ref={trimButton} size="sm" variant={trim.draft || trimmed ? "accent" : "secondary"}
+          className="gap-1.5 px-3 text-xs max-lg:h-11" aria-expanded={Boolean(trim.draft)}
+          title={trim.draft ? "トリミングをキャンセル" : undefined}
+          onClick={() => trim.draft ? closeTrim(false) : trim.onOpen()}>
+          <Scissors size={15} />{trim.draft ? "編集中" : trimmed ? "トリミング済み" : "トリミング"}
+        </Button>
+      </div>
+      <div className={cn("relative m-2", trim.draft && "mx-8")}>
       <div
         ref={waveformRef}
-        className="waveformSurface relative m-2 touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(180deg,#111816_0%,#070908_100%)] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-[clamp(320px,48vh,580px)]"
+        className="waveformSurface relative touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(180deg,#111816_0%,#070908_100%)] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-[clamp(320px,48vh,580px)]"
         role="slider"
         aria-label="再生位置"
         aria-valuemin={0}
@@ -377,6 +411,9 @@ export function WaveformPanel({
           style={playheadStyle}
         /> : null}
       </div>
+      {trim.draft && <TrimHandles draft={trim.draft} setDraft={trim.setDraft}
+        duration={duration} viewport={waveformRange} />}
+      </div>
       {canPan ? (
         <div className="mx-2 mb-1 flex min-h-11 items-center justify-between gap-1">
           <IconButton className="size-11" title="波形を左へ" disabled={waveformRange.start <= 0} onClick={() => panWaveform(-0.5)}>
@@ -394,6 +431,8 @@ export function WaveformPanel({
           </IconButton>
         </div>
       ) : null}
+      {trim.draft && <TrimControls draft={trim.draft} setDraft={trim.setDraft}
+        duration={duration} currentTime={currentTime} onClose={closeTrim} />}
     </section>
   );
 }

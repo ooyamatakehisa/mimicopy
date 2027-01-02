@@ -17,9 +17,12 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 export function useMarkersState({
   initialMarkers,
+  start, end,
   trackId
 }: {
   initialMarkers: Marker[];
+  start: number;
+  end: number;
   trackId: string;
 }) {
   const queryClient = useQueryClient();
@@ -42,7 +45,10 @@ export function useMarkersState({
     ? getErrorMessage(markerSaveError, "マーカーを保存できませんでした。")
     : null;
 
-  const sortedMarkers = useMemo(() => sortMarkers(markers), [markers]);
+  // Keep the full, sorted source list for writes, even when some markers are hidden.
+  const sortedMarkers = useMemo(() => markers
+    .filter((marker) => marker.time >= start && marker.time <= end)
+    .map((marker) => ({ ...marker, time: marker.time - start })), [markers, start, end]);
   const selectedMarker = useMemo(
     () => sortedMarkers.find((marker) => marker.id === selectedMarkerId) ?? null,
     [selectedMarkerId, sortedMarkers]
@@ -83,16 +89,16 @@ export function useMarkersState({
       const nextTime = clampTime(time, duration);
       const marker = createMarker(
         crypto.randomUUID(),
-        nextTime,
-        sortedMarkers.length
+        start + nextTime,
+        markers.length
       );
 
       commitMarkers((currentMarkers) => [...currentMarkers, marker]);
       setSelectedMarkerId(marker.id);
 
-      return marker;
+      return { ...marker, time: nextTime };
     },
-    [commitMarkers, sortedMarkers.length]
+    [commitMarkers, markers.length, start]
   );
 
   const renameMarker = useCallback(
@@ -122,11 +128,11 @@ export function useMarkersState({
       const nextTime = clampTime(time, duration);
 
       commitMarkers((currentMarkers) =>
-        updateMarker(currentMarkers, markerId, { time: nextTime })
+        updateMarker(currentMarkers, markerId, { time: start + nextTime })
       );
       setSelectedMarkerId(markerId);
     },
-    [commitMarkers]
+    [commitMarkers, start]
   );
 
   const deleteMarker = useCallback(
