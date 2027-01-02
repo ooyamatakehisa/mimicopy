@@ -89,6 +89,40 @@ pnpm dev
 
 Open the client URL printed by Vite.
 
+## Recording a practice take
+
+In the track editor open **録音** and choose **マイクをオン**. Microphone access
+requires HTTPS or localhost (including the loopback address) and browser
+permission. Choose an input under **設定** and check the peak meter. The input is mono and
+is never monitored through the speakers. Use headphones to prevent backing
+audio from leaking into the microphone.
+
+1. Optionally open **設定** and choose **遅延を測定**. Start at low volume
+   with the speaker or earphone near the microphone, or use a physical
+   loopback. Five short sweeps estimate the round trip. At least four must
+   agree within 5 ms of the median. A failed measurement keeps the previous
+   setting. Recalibrate after changing output or audio hardware, since the
+   browser may not identify the output. The measured delay and manual offset
+   are stored in localStorage for the same input, output label and sample rate.
+   Remeasuring resets the manual offset for future takes.
+2. Pause at the desired position, switch the count-in on or off and press
+   **録音開始**. The default is four beats. **設定** lets you select 2, 4 or 8
+   beats and override the detected tempo (fallback 120 BPM). The switch and
+   beat count are remembered in this browser. The count follows playback speed. Seeking, speed,
+   key changes and auto-advance are suspended while capturing.
+3. **録音停止**, Space or the end of the track finishes the take and returns
+   to its start. With the panel open, play at the recorded speed and key
+   to hear the take alongside the backing. **録音の音量** adjusts playback
+   from −40 to +40 dB and is saved per take. Click the dB value to restore
+   unity gain. Loud peaks are softened on the take only. Under **設定**,
+   adjust its placement in steps of 1 or 10 ms. This shifts the whole take and preserves performance timing.
+   Close the panel to turn off the microphone and hear only the backing.
+4. Each track keeps one take in this browser's IndexedDB. A completed retake
+   replaces it. Clearing site data or deleting the track here removes it.
+   **設定** → **WAV保存** exports the original mono 16-bit PCM without playback gain or timing changes.
+   Recording audio is never uploaded. Long takes consume memory and browser
+   storage. Export important takes before clearing data or changing devices.
+
 ## Library Folders
 
 The library supports one level of folders. Use **新しいフォルダ** to create

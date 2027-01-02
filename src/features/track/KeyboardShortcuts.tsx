@@ -21,6 +21,7 @@ function isTextEntryTarget(target: EventTarget | null) {
 
 function usesSliderNavigation(event: KeyboardEvent) {
   if (!(event.target instanceof HTMLElement)) return false;
+  if (event.target.matches("input[type='range']")) return event.key.startsWith("Arrow");
   if (event.target.closest("button[role='slider']")) return event.key.startsWith("Arrow");
   return event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
     Boolean(event.target.closest("[role='slider']"));
@@ -51,6 +52,8 @@ export function KeyboardShortcuts({
         event.defaultPrevented ||
         event.isComposing ||
         isTextEntryTarget(event.target) ||
+        ((event.key === " " || event.key === "Enter") && event.target instanceof HTMLElement &&
+          event.target.matches('button[role="switch"]')) ||
         usesSliderNavigation(event)
       ) {
         return;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BeatGrid } from "../../lib/beats";
 import { cn } from "../../lib/cn";
 import type { Marker } from "../../lib/markers";
@@ -19,6 +19,8 @@ import { Button, IconButton } from "../../components/ui/Button";
 import { useWaveformGestures } from "./useWaveformGestures";
 
 type WaveformPanelProps = {
+  recordingPanel?: ReactNode;
+  locked?: boolean;
   sourceDuration: number;
   sourceStart: number;
   trim: {
@@ -103,7 +105,7 @@ function getWaveformInteractionBounds(
 }
 
 export function WaveformPanel({
-  sourceStart, sourceDuration, trim,
+  sourceStart, sourceDuration, trim, recordingPanel, locked,
   beatGrid,
   currentTime,
   duration,
@@ -356,7 +358,7 @@ export function WaveformPanel({
           選択範囲 <strong className="text-teal">{formatTrimTime(trim.draft.end - trim.draft.start)}</strong>
           <span className="ml-3 hidden sm:inline">元の音源は変更されません</span>
         </output>}
-        <Button ref={trimButton} size="sm" variant={trim.draft || trimmed ? "accent" : "secondary"}
+        <Button ref={trimButton} disabled={locked} size="sm" variant={trim.draft || trimmed ? "accent" : "secondary"}
           className="gap-1.5 px-3 text-xs max-lg:h-11" aria-expanded={Boolean(trim.draft)}
           title={trim.draft ? "トリミングをキャンセル" : undefined}
           onClick={() => trim.draft ? closeTrim(false) : trim.onOpen()}>
@@ -365,7 +367,7 @@ export function WaveformPanel({
       </div>
       <div className={cn("relative m-2", trim.draft && "mx-8")}>
       <div
-        ref={waveformRef}
+        ref={waveformRef} inert={locked}
         className="waveformSurface relative touch-pan-y select-none h-[clamp(120px,22svh,180px)] min-h-0 shrink-0 cursor-crosshair overflow-hidden rounded-xl border border-white/8 bg-[radial-gradient(circle_at_15%_10%,rgba(67,224,202,0.16),transparent_24%),radial-gradient(circle_at_85%_90%,rgba(255,138,101,0.12),transparent_25%),linear-gradient(180deg,#111816_0%,#070908_100%)] outline-none after:pointer-events-none after:absolute after:inset-0 after:rounded-xl after:bg-[linear-gradient(180deg,rgba(255,255,255,0.05),transparent_34%,rgba(0,0,0,0.18))] focus-visible:shadow-[inset_0_0_0_2px_rgba(122,167,255,0.72)] sm:h-[clamp(160px,28svh,260px)] lg:h-[clamp(320px,48vh,580px)]"
         role="slider"
         aria-label="再生位置"
@@ -414,6 +416,7 @@ export function WaveformPanel({
       {trim.draft && <TrimHandles draft={trim.draft} setDraft={trim.setDraft}
         duration={duration} viewport={waveformRange} />}
       </div>
+      {recordingPanel}
       {canPan ? (
         <div className="mx-2 mb-1 flex min-h-11 items-center justify-between gap-1">
           <IconButton className="size-11" title="波形を左へ" disabled={waveformRange.start <= 0} onClick={() => panWaveform(-0.5)}>

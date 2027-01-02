@@ -28,6 +28,8 @@ import { MarkerPanel } from "./MarkerPanel";
 import { PlaybackAudio } from "./PlaybackAudio";
 import { StemMixer } from "./StemMixer";
 import { TrackHeaderActions } from "./TrackHeaderActions";
+import { RecordingPanel } from "./recording/RecordingPanel";
+import { useRecorder } from "./recording/useRecorder";
 import { TrackHeading } from "./TrackHeading";
 import { TransportControls } from "./TransportControls";
 import { useAudioPitchShift } from "./useAudioPitchShift";
@@ -236,7 +238,7 @@ function TrackEditor({
     setPlaybackRate: settings.setPlaybackRate,
     trackDuration: track.duration,
     trackId: track.id,
-    onPlaybackEnded: trim.draft ? undefined : autoNext.onPlaybackEnded
+    onPlaybackEnded: (): void => { if (!trim.draft && !recorder.busy) autoNext.onPlaybackEnded(); }
   });
   const { start, end } = trimRange(trim.active, playback.sourceDuration);
   // Keep beats on the native clock used by the click scheduler and canvas.
@@ -275,6 +277,12 @@ function TrackEditor({
     isMultichannel: mixerReady,
     semitones: transpose.semitones
   });
+  const recorder = useRecorder(track.id, pitchShift.audioContext, playback, transpose.semitones, start);
+  // Keep one transport position, speed and key throughout the take.
+  const controls = recorder.busy ? {
+    ...playback, togglePlayback: recorder.stop, seekTo: () => {}, seekBySeconds: () => {},
+    changePlaybackRate: () => {}, selectPlaybackRate: () => {}
+  } : playback;
   const markers = useMarkersState({
     initialMarkers: track.markers,
     start, end,
@@ -318,6 +326,7 @@ function TrackEditor({
     !mixerMediaUrl && !mixerPreparationFailed;
 
   function openTrim() {
+    if (recorder.open) recorder.toggle();
     if (playback.isPlaying || playback.isPlayPending) playback.togglePlayback();
     // Editing needs the full source, including portions not yet separated.
     if (previewing) togglePreview();
@@ -349,12 +358,12 @@ function TrackEditor({
         resumeOnMount={previewing || (beforePreview !== null && Boolean(mixerMediaUrl) &&
           (playback.isPlaying || playback.isPlayPending))}
         onAutoPlayConsumed={sequence?.consumeAutoPlay} />
-      <KeyboardShortcuts markers={markers} playback={playback} />
+      <KeyboardShortcuts markers={markers} playback={controls} />
       <Surface
         className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-4 overflow-hidden rounded-2xl max-lg:contents"
         aria-label="Audio editor"
       >
-        <TrackHeading title={track.title} trackId={track.id} currentTime={playback.currentTime}
+        <TrackHeading recorder={recorder} trimming={Boolean(trim.draft)} title={track.title} trackId={track.id} currentTime={playback.currentTime}
           duration={playback.duration} message={description} onBack={navigateToLibrary} />
 
         <div
@@ -370,7 +379,8 @@ function TrackEditor({
               mixer={mixer}
               mixerReady={mixerReady}
               previewing={previewing}
-              previewDisabledReason={trim.draft ? "トリミング中は原音を使用します" :
+              previewLocked={recorder.busy}
+              previewDisabledReason={recorder.busy ? "録音中は切り替えられません" : trim.draft ? "トリミング中は原音を使用します" :
                 previewSeconds && start > previewSeekLimit(previewSeconds) ? "開始位置まで分離中…" : null}
               waitingForPreview={previewing && playback.isPlaying && previewWaiting}
               onTogglePreview={togglePreview}
@@ -383,6 +393,9 @@ function TrackEditor({
           ) : null}
           <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(320px,390px)] items-stretch gap-4 p-4 max-lg:contents">
             <WaveformPanel
+              locked={recorder.busy}
+              recordingPanel={recorder.open && <RecordingPanel recorder={recorder} grid={beatGrid}
+                playback={playback} range={waveform.waveformRange} title={track.title} />}
               sourceStart={start}
               sourceDuration={playback.sourceDuration}
               trim={{ draft: trim.draft, setDraft: trim.setDraft, onOpen: openTrim, onClose: closeTrim }}
@@ -394,7 +407,7 @@ function TrackEditor({
                 markers.moveMarkerTo(markerId, time, playback.duration)
               }
               peaks={decoded.peaks}
-              seekTo={playback.seekTo}
+              seekTo={controls.seekTo}
               selectMarker={markers.selectMarker}
               selectedMarkerId={markers.selectedMarkerId}
               scaleWaveformZoomContinuously={
@@ -406,7 +419,7 @@ function TrackEditor({
               followPlayback={waveform.followPlayback}
               isFollowingPlayback={waveform.isFollowingPlayback}
             />
-            <MarkerPanel markers={markers} playback={playback} />
+            <MarkerPanel markers={markers} playback={controls} />
           </div>
         </div>
       </Surface>
@@ -422,7 +435,8 @@ function TrackEditor({
         isPlaybackReady={Boolean(pitchShift.audioContext)}
         onRetryBeatAnalysis={retryBeatAnalysis}
         markers={markers}
-        playback={playback}
+        playback={controls}
+        recordingBusy={recorder.busy}
         transpose={transpose}
         waveform={waveform}
       />

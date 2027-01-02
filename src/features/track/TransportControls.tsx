@@ -14,6 +14,7 @@ import type { TransposeState } from "./useTranspose";
 import type { WaveformViewportState } from "./useWaveformViewport";
 
 type TransportControlsProps = {
+  recordingBusy?: boolean;
   autoNext: AutoNextTrack;
   beatAnalysis: TrackBeatAnalysis | null;
   beatGrid: BeatGrid | null;
@@ -29,7 +30,7 @@ type TransportControlsProps = {
   waveform: WaveformViewportState;
 };
 
-export function TransportControls({ autoNext, beatAnalysis, beatGrid, beatGridErrorMessage, clickTrack,
+export function TransportControls({ recordingBusy, autoNext, beatAnalysis, beatGrid, beatGridErrorMessage, clickTrack,
   isAnalyzingBeatGrid, isLoadingBeatGrid, isPlaybackReady, markers, onRetryBeatAnalysis,
   playback, transpose, waveform }: TransportControlsProps) {
   const isBeatAnalysisBusy = isAnalyzingBeatGrid || isLoadingBeatGrid ||
@@ -43,14 +44,14 @@ export function TransportControls({ autoNext, beatAnalysis, beatGrid, beatGridEr
       className="grid grid-cols-1 gap-2 rounded-2xl p-3 min-[380px]:grid-cols-2 max-lg:order-1 lg:flex lg:flex-wrap lg:items-center lg:gap-3">
       <div className="col-span-full grid min-w-0 grid-cols-3 gap-2 lg:flex lg:flex-wrap">
         <Button size="transport" className="min-w-0 gap-1 whitespace-nowrap px-2" variant="primary" title={playback.isPlaying || playback.isPlayPending ? "停止" : "再生"}
-          disabled={!isPlaybackReady} onClick={playback.togglePlayback}>
+          disabled={!isPlaybackReady || (recordingBusy && !playback.isPlaying && !playback.isPlayPending)} onClick={playback.togglePlayback}>
           {playback.isPlaying || playback.isPlayPending ? <Pause size={21} /> : <Play size={21} />}
           {playback.isPlaying || playback.isPlayPending ? "停止" : "再生"}
         </Button>
-        <Button size="transport" title="5秒戻る" onClick={() => playback.seekBySeconds(-5)}>-5s</Button>
-        <Button size="transport" title="5秒進む" onClick={() => playback.seekBySeconds(5)}>+5s</Button>
-        <Button size="transport" title="10秒戻る" onClick={() => playback.seekBySeconds(-10)}>-10s</Button>
-        <Button size="transport" title="10秒進む" onClick={() => playback.seekBySeconds(10)}>+10s</Button>
+        <Button size="transport" title="5秒戻る" disabled={recordingBusy} onClick={() => playback.seekBySeconds(-5)}>-5s</Button>
+        <Button size="transport" title="5秒進む" disabled={recordingBusy} onClick={() => playback.seekBySeconds(5)}>+5s</Button>
+        <Button size="transport" title="10秒戻る" disabled={recordingBusy} onClick={() => playback.seekBySeconds(-10)}>-10s</Button>
+        <Button size="transport" title="10秒進む" disabled={recordingBusy} onClick={() => playback.seekBySeconds(10)}>+10s</Button>
         <Button size="transport" className="min-w-0 px-2" variant="accent" title="現在位置にマーカー追加"
           onClick={() => markers.addMarkerAt(playback.currentTime, playback.duration)}>
           <MapPin size={18} /><span>Marker</span>
@@ -66,7 +67,7 @@ export function TransportControls({ autoNext, beatAnalysis, beatGrid, beatGridEr
         <span id="auto-next-description" className="w-full text-xs text-muted">{autoNext.description}</span>
       </label>
 
-      <div className="track-setting col-span-full" aria-label="Playback speed">
+      <div inert={recordingBusy} className="track-setting col-span-full inert:opacity-45" aria-label="Playback speed">
         <span className="px-1 text-xs font-medium text-muted lg:hidden">速度</span>
         <Gauge className="hidden text-muted lg:block" size={18} aria-hidden="true" />
         <div className="grid min-w-0 flex-1 grid-cols-4 gap-1 lg:hidden">
@@ -88,7 +89,7 @@ export function TransportControls({ autoNext, beatAnalysis, beatGrid, beatGridEr
           onClick={() => waveform.changeWaveformZoom("in")}><ZoomIn size={17} /></IconButton>
       </div>
 
-      <div className="track-setting flex-wrap justify-between" aria-label="Transpose">
+      <div inert={recordingBusy} className="track-setting flex-wrap justify-between inert:opacity-45" aria-label="Transpose">
         <span className="w-full px-1 text-xs font-medium text-muted lg:hidden">キー（半音）</span>
         <Music2 className="hidden text-muted lg:block" size={18} aria-hidden="true" />
         <IconButton className="max-lg:size-11" title="半音下げる" disabled={transpose.semitones <= minTransposeSemitones}
