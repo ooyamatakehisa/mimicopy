@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
 import { AppHeader } from "../../components/layout/AppHeader";
@@ -16,6 +16,7 @@ import {
   retryTrackBeatAnalysis,
   trackQueryKey
 } from "../../lib/api";
+import { trimRange } from "../../lib/trim";
 import { previewSeekLimit } from "../../lib/separation";
 import type { MixerState } from "../../lib/mixer";
 import type { DecodedAudio } from "../../lib/audio";
@@ -34,6 +35,7 @@ import { useClickTrack } from "./useClickTrack";
 import { useMarkersState } from "./useMarkersState";
 import { usePlaybackState } from "./usePlaybackState";
 import { useStemMixer } from "./useStemMixer";
+import { useTrackTrim } from "./useTrackTrim";
 import { useTrackSettings } from "./useTrackSettings";
 import { useTranspose } from "./useTranspose";
 import { useWaveformViewport } from "./useWaveformViewport";
@@ -213,7 +215,7 @@ function TrackEditor({
     }
   });
   const beatAnalysis = beatGridQuery.data ?? null;
-  const beatGrid = beatGridQuery.data?.beatGrid ?? null;
+  const sourceGrid = beatGridQuery.data?.beatGrid ?? null;
   const autoNext = useAutoNextTrack(sequence);
   const settings = useTrackSettings();
   const [beforePreview, setBeforePreview] = useState<MixerState | null>(null);
@@ -224,15 +226,25 @@ function TrackEditor({
   const previewing = beforePreview !== null && !mixerMediaUrl && !mixerPreparationFailed &&
     (track.separation?.status === "running" || track.separation?.status === "completed");
   const mixerReady = Boolean(mixerMediaUrl) || previewing;
+  const initialDuration = decoded.duration || track.duration;
+  const trim = useTrackTrim(track.id, initialDuration);
   const playback = usePlaybackState({
+    trim: trim.active,
     seekLimit: previewing && previewSeconds ? previewSeekLimit(previewSeconds) : undefined,
-    initialDuration: decoded.duration || track.duration,
+    initialDuration,
     playbackRate: settings.playbackRate,
     setPlaybackRate: settings.setPlaybackRate,
     trackDuration: track.duration,
     trackId: track.id,
-    onPlaybackEnded: autoNext.onPlaybackEnded
+    onPlaybackEnded: trim.draft ? undefined : autoNext.onPlaybackEnded
   });
+  const { start, end } = trimRange(trim.active, playback.sourceDuration);
+  // Keep beats on the native clock used by the click scheduler and canvas.
+  const beatGrid = useMemo(() => sourceGrid && ({
+    ...sourceGrid,
+    beats: sourceGrid.beats.filter((beat) => beat.time >= start && beat.time < end),
+    downbeats: sourceGrid.downbeats.filter((time) => time >= start && time < end)
+  }), [sourceGrid, start, end]);
   const mixer = useStemMixer(settings.channels, settings.setChannels, mixerReady);
   const transpose = useTranspose(settings.semitones, settings.setSemitones);
   const playbackMediaUrl = previewing
@@ -246,7 +258,7 @@ function TrackEditor({
       return;
     }
     if (!previewSeconds) return;
-    if (playback.currentTime >= previewSeekLimit(previewSeconds)) playback.seekTo(0);
+    if (start + playback.currentTime >= previewSeekLimit(previewSeconds)) playback.seekTo(0);
     setBeforePreview(settings.channels);
     settings.setChannels(({ original, stem, remainder }) => ({
       original: { ...original, solo: false },
@@ -265,13 +277,14 @@ function TrackEditor({
   });
   const markers = useMarkersState({
     initialMarkers: track.markers,
+    start, end,
     trackId: track.id
   });
   const waveform = useWaveformViewport({
     currentTime: playback.currentTime,
     duration: playback.duration,
-    waveformZoom: settings.waveformZoom,
-    setWaveformZoom: settings.setWaveformZoom
+    waveformZoom: trim.draft ? trim.editZoom : settings.waveformZoom,
+    setWaveformZoom: trim.draft ? trim.setEditZoom : settings.setWaveformZoom
   });
   const clickTrack = useClickTrack({
     audioContext: pitchShift.audioContext,
@@ -291,6 +304,7 @@ function TrackEditor({
           ? beatAnalysis.error ?? "拍解析に失敗しました。"
           : null;
   const errorMessage =
+    trim.error ??
     playback.playbackError ??
     markers.markerSaveErrorMessage ??
     clickTrack.clickErrorMessage ??
@@ -302,6 +316,24 @@ function TrackEditor({
   const hasPendingMixer = track.separation?.status === "completed" &&
     Boolean(track.separation.mediaUrl && track.separation.remainderMediaUrl) &&
     !mixerMediaUrl && !mixerPreparationFailed;
+
+  function openTrim() {
+    if (playback.isPlaying || playback.isPlayPending) playback.togglePlayback();
+    // Editing needs the full source, including portions not yet separated.
+    if (previewing) togglePreview();
+    trim.open(playback.sourceDuration);
+  }
+
+  function closeTrim(apply: boolean) {
+    if (!trim.draft) return;
+    const previous = trimRange(trim.saved, playback.sourceDuration);
+    const position = apply ? trim.draft.start
+      : Math.min(previous.end, Math.max(previous.start, playback.currentTime));
+    playback.seekTo(position);
+    if (apply) trim.apply(playback.sourceDuration);
+    else trim.setDraft(null);
+    waveform.followPlayback();
+  }
 
   const retryBeatAnalysis = () => {
     clickTrack.resetScheduledBeats();
@@ -338,6 +370,8 @@ function TrackEditor({
               mixer={mixer}
               mixerReady={mixerReady}
               previewing={previewing}
+              previewDisabledReason={trim.draft ? "トリミング中は原音を使用します" :
+                previewSeconds && start > previewSeekLimit(previewSeconds) ? "開始位置まで分離中…" : null}
               waitingForPreview={previewing && playback.isPlaying && previewWaiting}
               onTogglePreview={togglePreview}
               preparationMessage={mixerPreparationMessage}
@@ -349,6 +383,9 @@ function TrackEditor({
           ) : null}
           <div className="grid min-h-0 grid-cols-[minmax(0,1fr)_minmax(320px,390px)] items-stretch gap-4 p-4 max-lg:contents">
             <WaveformPanel
+              sourceStart={start}
+              sourceDuration={playback.sourceDuration}
+              trim={{ draft: trim.draft, setDraft: trim.setDraft, onOpen: openTrim, onClose: closeTrim }}
               beatGrid={beatGrid}
               currentTime={playback.currentTime}
               duration={playback.duration}

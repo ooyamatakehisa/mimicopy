@@ -487,6 +487,76 @@ test("loads audio and supports the main playback and marker workflow", async ({
   await expect(library.getByTestId(`library-track-${trackId}`)).toHaveCount(0);
 });
 
+test("trims both ends locally, keeps source markers and restores the full waveform", async ({ page }, testInfo) => {
+  await page.route("**/api/tracks/*/beat-grid", (route) => route.fulfill({ json: createCompletedBeatAnalysis() }));
+  await page.goto("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByTitle("MP3を選択").click();
+  await (await chooser).setFiles({ buffer: sourceMp3, mimeType: "audio/mpeg", name: "trim.mp3" });
+  const slider = page.getByRole("slider", { name: "再生位置" });
+  await expect(slider).toBeVisible();
+  const trackId = new URL(page.url()).pathname.split("/").at(-1);
+  const original = await slider.getAttribute("aria-valuemax");
+  const addMarker = async (time: string) => {
+    await page.getByLabel("Marker time", { exact: true }).fill(time);
+    await page.getByTitle("入力時刻にマーカー追加").click();
+  };
+  await addMarker("0:01");
+  await addMarker("0:07");
+  await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "トリミング" }).click();
+  await page.getByRole("button", { name: "現在位置を開始に" }).click();
+  await expect(page.getByLabel("開始時刻")).toHaveValue("0:05.0");
+  const handle = page.getByRole("slider", { name: "終了位置" });
+  await handle.focus();
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(page.getByLabel("終了時刻")).toHaveValue("0:19.0");
+  await page.getByLabel("終了時刻").fill("0:03");
+  const apply = page.getByRole("button", { name: "適用" });
+  await expect(apply).toBeDisabled();
+  await page.getByLabel("終了時刻").fill("0:15");
+  await page.screenshot({ path: testInfo.outputPath("trim-desktop.png"), fullPage: true });
+  await apply.click();
+  await expect(slider).toHaveAttribute("aria-valuemax", "10");
+  await expect(page.getByLabel("再生時間")).toHaveText("0:00 / 0:10");
+  await expect(page.getByLabel("Marker 1 time")).toHaveCount(0);
+  await expect(page.getByLabel("Marker 2 time")).toHaveValue("0:02");
+  await page.keyboard.press("ArrowRight");
+  await expect(slider).toHaveAttribute("aria-valuenow", "5");
+  await page.keyboard.press("Digit0");
+  await expect(slider).toHaveAttribute("aria-valuenow", "0");
+  const saved = page.waitForResponse("**/markers");
+  await addMarker("0:03");
+  await saved;
+  await page.reload();
+  const edit = page.getByRole("button", { name: "トリミング済み" });
+  await expect(edit).toBeVisible();
+  await expect(slider).toHaveAttribute("aria-valuemax", "10");
+  await expect(page.getByLabel("Marker 3 time")).toHaveValue("0:03");
+  await page.getByTitle("再生", { exact: true }).click();
+  await expect(page.getByTitle("停止", { exact: true })).toBeVisible();
+  await page.keyboard.press("KeyL");
+  await expect(slider).toHaveAttribute("aria-valuenow", "10");
+  await expect(page.getByTitle("再生", { exact: true })).toBeVisible();
+  await edit.click();
+  await page.getByRole("button", { name: "元に戻す" }).click();
+  await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(slider).toHaveAttribute("aria-valuemax", "10");
+  await edit.click();
+  await page.getByRole("button", { name: "元に戻す" }).click();
+  await apply.click();
+  await page.reload();
+  await expect(slider).toHaveAttribute("aria-valuemax", original!);
+  await expect(page.getByLabel("Marker 1 time")).toHaveValue("0:01");
+  await expect(page.getByLabel("Marker 2 time")).toHaveValue("0:07");
+  await expect(page.getByLabel("Marker 3 time")).toHaveValue("0:08");
+  await page.getByTitle("ライブラリへ戻る").click();
+  page.once("dialog", (dialog) => dialog.accept());
+  const row = page.getByTestId(`library-track-${trackId}`);
+  await row.getByTitle("保存済みMP3を削除").click();
+  await expect(row).toHaveCount(0);
+});
+
 test("converts a YouTube URL through the UI", async ({ page }) => {
   await mockYoutubeConversion(page);
 
@@ -856,6 +926,33 @@ test("converts a real playlist-backed YouTube URL", async ({ page }) => {
 
 test.describe("mobile track editor", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("adjusts trim handles by touch on a narrow screen", async ({ page, context }, testInfo) => {
+    await mockYoutubeConversion(page);
+    await page.goto("/tracks/e2e-youtube-track");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.getByRole("button", { name: "トリミング" }).tap();
+    const client = await context.newCDPSession(page);
+    for (const [name, delta] of [["開始位置", 45], ["終了位置", -45]] as const) {
+      const handle = page.getByRole("slider", { name });
+      const box = await handle.boundingBox();
+      if (!box) throw new Error("Trim handle not found");
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let step = 1; step <= 10; step++) {
+        const offset = delta * (1 - (1 - step / 10) ** 2);
+        await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + offset, y }] });
+      }
+      await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    }
+    await expect(page.getByLabel("開始時刻")).toHaveValue(/0:0[34]\./);
+    await expect(page.getByLabel("終了時刻")).toHaveValue(/0:1[56]\./);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await page.screenshot({ path: testInfo.outputPath("trim-mobile.png"), fullPage: true });
+    await page.getByRole("button", { name: "適用" }).tap();
+    await expect(page.getByRole("button", { name: "トリミング済み" })).toBeVisible();
+  });
 
   test("keeps playback above the fold and discloses mixer controls", async ({ page }, testInfo) => {
     await mockYoutubeConversion(page, "Evening guitar practice — とても長い曲名でも再生操作にすぐアクセスできるモバイル表示");

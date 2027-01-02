@@ -25,6 +25,7 @@ type StemMixerProps = {
   mixer: StemMixerState;
   mixerReady: boolean;
   previewing: boolean;
+  previewDisabledReason: string | null;
   waitingForPreview: boolean;
   onTogglePreview: () => void;
   preparationMessage: string | null;
@@ -38,6 +39,7 @@ export function StemMixer({
   mixer,
   mixerReady,
   previewing,
+  previewDisabledReason,
   waitingForPreview,
   onTogglePreview,
   preparationMessage,
@@ -81,17 +83,18 @@ export function StemMixer({
               size="sm"
               className="max-lg:h-11"
               variant="accent"
+              disabled={Boolean(previewDisabledReason) && !previewing}
               onClick={onTogglePreview}
             >
               <Headphones aria-hidden="true" size={16} />
               {previewing ? "原音に戻る" : `${stemLabels[separation.targetStem]}を試聴`}
             </Button>
             <span className="text-xs tabular-nums text-muted">
-              {!separation.previewSeconds
+              {previewDisabledReason ?? (!separation.previewSeconds
                 ? "全曲のミックスを準備中…"
                 : waitingForPreview
                   ? "次の区間を待っています…"
-                  : `${formatTime(separation.previewSeconds)} まで試聴可能`}
+                  : `${formatTime(separation.previewSeconds)} まで試聴可能`)}
             </span>
           </div>
         ) : null}

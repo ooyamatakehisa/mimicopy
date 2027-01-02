@@ -62,13 +62,13 @@ function processing(element: HTMLMediaElement) {
 }
 
 const disposeBindings: (() => void)[] = [];
-function setup(seekLimit?: number) {
+function setup(seekLimit?: number, trim?: { start: number; end: number | null }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onPlaybackEnded = vi.fn();
   const hook = renderHook(() => {
     const [playbackRate, setPlaybackRate] = useState<PlaybackRate>(defaultPlaybackRate);
     return usePlaybackState({
-      initialDuration: 30, playbackRate, setPlaybackRate, seekLimit,
+      initialDuration: 30, playbackRate, setPlaybackRate, seekLimit, trim,
       trackDuration: 30, trackId: "test", onPlaybackEnded
     });
   }, {
@@ -100,6 +100,31 @@ afterEach(() => {
 });
 
 describe("playback restoration", () => {
+  it("uses relative seeks, ends once and restarts at the trimmed beginning", () => {
+    const { result, original, metadata, seeked, onPlaybackEnded } = setup(undefined, { start: 6, end: 16 });
+    seeked();
+    expect(original.element.currentTime).toBe(6);
+    expect(result.current.currentTime).toBe(0);
+    expect(result.current.duration).toBe(10);
+    act(() => result.current.seekBySeconds(5));
+    metadata();
+    seeked();
+    expect(original.element.currentTime).toBe(11);
+    act(() => result.current.togglePlayback());
+    act(() => result.current.markPlaying());
+    act(() => result.current.syncMediaTime(16.01));
+    act(() => result.current.syncMediaTime(16.5));
+    expect(result.current.isPlaying).toBe(false);
+    expect(result.current.currentTime).toBe(10);
+    expect(onPlaybackEnded).toHaveBeenCalledOnce();
+    act(() => result.current.togglePlayback());
+    metadata();
+    seeked();
+    expect(original.element.currentTime).toBe(6);
+    expect(result.current.currentTime).toBe(0);
+    expect(original.element.paused).toBe(false);
+  });
+
   it("keeps a stalled preview cursor steady and limits only explicit seeks", () => {
     const { result, original } = setup(5.75);
     act(() => result.current.togglePlayback());

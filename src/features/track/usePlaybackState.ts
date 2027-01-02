@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateTrackDuration } from "../../lib/api";
 import type { AudioProcessingControl } from "../../lib/audioProcessing";
@@ -8,6 +8,7 @@ import {
   seekBy,
   type PlaybackRate
 } from "../../lib/playback";
+import { fullTrack, trimRange, type TrackTrim } from "../../lib/trim";
 import { cacheTrack } from "../../lib/trackQueryCache";
 
 const mediaRestoreTimeoutMs = 15_000;
@@ -43,6 +44,7 @@ function applyNativePlaybackRate(audio: HTMLMediaElement, rate: PlaybackRate) {
 
 export function usePlaybackState({
   initialDuration,
+  trim = fullTrack,
   seekLimit,
   playbackRate,
   setPlaybackRate,
@@ -51,6 +53,7 @@ export function usePlaybackState({
   onPlaybackEnded
 }: {
   initialDuration: number;
+  trim?: TrackTrim;
   seekLimit?: number;
   playbackRate: PlaybackRate;
   setPlaybackRate: Dispatch<SetStateAction<PlaybackRate>>;
@@ -60,6 +63,13 @@ export function usePlaybackState({
 }) {
   const onPlaybackEndedRef = useRef(onPlaybackEnded);
   useEffect(() => { onPlaybackEndedRef.current = onPlaybackEnded; }, [onPlaybackEnded]);
+  // Native media, restore operations and the processing clock stay in source time.
+  // Only the UI-facing position, duration and seek commands use trimmed time.
+  const [sourceDuration, setDuration] = useState(initialDuration);
+  const { start, end } = trimRange(trim, sourceDuration);
+  const duration = end - start;
+  const endRef = useRef(end);
+  useLayoutEffect(() => { endRef.current = end; }, [end]);
   const audioRef = useRef<HTMLAudioElement>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioGraphReadyRef = useRef<Promise<void> | null>(null);
@@ -70,7 +80,7 @@ export function usePlaybackState({
   const pendingRestoreRef = useRef<PendingRestore | null>(null);
   const pendingDrainRef = useRef<PendingDrain | null>(null);
   const audibleAnchorRef = useRef(0);
-  const cursorRef = useRef(0);
+  const cursorRef = useRef(start);
   const needsReloadRef = useRef(false);
   const primedCursorRef = useRef<number | null>(null);
   const mediaPositionReadyRef = useRef(true);
@@ -80,8 +90,8 @@ export function usePlaybackState({
   const queryClient = useQueryClient();
   const savedDurationRef = useRef(trackDuration);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
-  const [duration, setDuration] = useState(initialDuration);
-  const [currentTime, setCurrentTime] = useState(0);
+  const [sourceTime, setCurrentTime] = useState(start);
+  const currentTime = clampTime(sourceTime - start, duration);
   const [isPlaying, setIsPlaying] = useState(false);
   const { error: durationError, mutate: saveDuration } = useMutation({
     mutationFn: updateTrackDuration,
@@ -188,7 +198,7 @@ export function usePlaybackState({
     mediaPositionReadyRef.current = true;
     publishTime(pending.target);
     setPreparation(null);
-    if (Number.isFinite(pending.audio.duration) && pending.target >= pending.audio.duration) {
+    if (pending.target >= Math.min(endRef.current, pending.audio.duration)) {
       // Seeking to the end should stop there; play() at an ended element
       // otherwise rewinds to zero and unexpectedly restarts the whole track.
       playRequestedRef.current = false;
@@ -318,15 +328,15 @@ export function usePlaybackState({
 
   const seekTo = useCallback((time: number) => {
     // The preview header spans the whole track, even while it is growing.
-    const target = Math.min(clampTime(time, duration), seekLimit ?? Infinity);
+    const target = Math.max(start, Math.min(start + clampTime(time, duration), seekLimit ?? Infinity));
     const audio = audioRef.current;
     if (audio) beginRestore(audio, target, playRequestedRef.current, true);
     else publishTime(target);
-  }, [beginRestore, duration, publishTime, seekLimit]);
+  }, [beginRestore, duration, publishTime, seekLimit, start]);
 
   const seekBySeconds = useCallback((deltaSeconds: number) => {
-    seekTo(seekBy(cursorRef.current, deltaSeconds, duration));
-  }, [duration, seekTo]);
+    seekTo(seekBy(cursorRef.current - start, deltaSeconds, duration));
+  }, [duration, seekTo, start]);
 
   const togglePlayback = useCallback(() => {
     const audio = audioRef.current;
@@ -347,6 +357,10 @@ export function usePlaybackState({
       return;
     }
     setPlaybackError(null);
+    if (cursorRef.current >= end || audio.ended) {
+      beginRestore(audio, start, true, true);
+      return;
+    }
     if (pending) {
       pending.generation = ++playGenerationRef.current;
       playRequestedRef.current = true;
@@ -354,16 +368,15 @@ export function usePlaybackState({
       activateContext(audio, pending.generation);
       return;
     }
-    const target = audio.ended ? 0 : cursorRef.current;
     if (needsReloadRef.current && primedCursorRef.current === null) {
-      beginRestore(audio, target, true, true);
+      beginRestore(audio, cursorRef.current, true, true);
       return;
     }
     const generation = ++playGenerationRef.current;
     playRequestedRef.current = true;
     activateContext(audio, generation);
     startNativePlayback(audio, generation);
-  }, [activateContext, audiblePosition, beginRestore, silenceProcessing, startNativePlayback]);
+  }, [activateContext, audiblePosition, beginRestore, end, silenceProcessing, start, startNativePlayback]);
 
   const syncPlaybackRate = useCallback((rate: PlaybackRate) => {
     const audio = audioRef.current;
@@ -412,9 +425,24 @@ export function usePlaybackState({
   const syncMediaTime = useCallback((nextTime: number) => {
     if (pendingRestoreRef.current || !mediaPositionReadyRef.current) return;
     const audio = audioRef.current;
-    publishTime(audio && (playRequestedRef.current || !audio.paused || pendingDrainRef.current)
-      ? audiblePosition(audio, nextTime) : nextTime);
-  }, [audiblePosition, publishTime]);
+    const position = audio && (playRequestedRef.current || !audio.paused || pendingDrainRef.current)
+      ? audiblePosition(audio, nextTime) : nextTime;
+    if (audio && playRequestedRef.current && end < sourceDuration && position >= end) {
+      // Stop at the audible boundary and ignore trailing native timeupdate events.
+      ++playGenerationRef.current;
+      playRequestedRef.current = false;
+      mediaPositionReadyRef.current = false;
+      clearDrain();
+      silenceProcessing(audio);
+      audio.pause();
+      setIsPlaying(false);
+      setIsStartingPlayback(false);
+      publishTime(end);
+      onPlaybackEndedRef.current?.();
+      return;
+    }
+    publishTime(position);
+  }, [audiblePosition, clearDrain, end, publishTime, silenceProcessing, sourceDuration]);
 
   const markPlaying = useCallback(() => {
     if (pendingRestoreRef.current || !playRequestedRef.current || audioRef.current?.paused) return;
@@ -459,21 +487,22 @@ export function usePlaybackState({
     const finishDrain = () => {
       if (pendingDrainRef.current !== drain || generation !== playGenerationRef.current ||
           audio !== activeAudioRef.current) return;
-      const remainingSeconds = Math.max(0, audio.duration - audiblePosition(audio)) / drain.rate;
+      const remainingSeconds = Math.max(0, Math.min(endRef.current, audio.duration) - audiblePosition(audio)) / drain.rate;
       if (remainingSeconds > 0.001) {
         drain.timeout = window.setTimeout(finishDrain, remainingSeconds * 1000);
         return;
       }
       clearDrain();
       playRequestedRef.current = false;
-      publishTime(audio.duration);
+      if (endRef.current < audio.duration) silenceProcessing(audio);
+      publishTime(Math.min(endRef.current, audio.duration));
       setIsPlaying(false);
       onPlaybackEndedRef.current?.();
     };
     // Keep click scheduling, the output gate, and the context alive for the
     // remaining processed tail. An explicit action cancels this generation.
     finishDrain();
-  }, [audiblePosition, clearDrain, publishTime]);
+  }, [audiblePosition, clearDrain, publishTime, silenceProcessing]);
 
   const reportMediaError = useCallback((label: string) => {
     const audio = audioRef.current;
@@ -507,6 +536,7 @@ export function usePlaybackState({
       changePlaybackRate,
       selectPlaybackRate,
       currentTime,
+      sourceDuration,
       duration,
       durationErrorMessage,
       isPlaying,
@@ -532,6 +562,7 @@ export function usePlaybackState({
       changePlaybackRate,
       selectPlaybackRate,
       currentTime,
+      sourceDuration,
       duration,
       durationErrorMessage,
       isPlaying,

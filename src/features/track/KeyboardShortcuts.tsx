@@ -20,9 +20,9 @@ function isTextEntryTarget(target: EventTarget | null) {
 }
 
 function usesSliderNavigation(event: KeyboardEvent) {
-  return event.shiftKey &&
-    (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-    event.target instanceof HTMLElement &&
+  if (!(event.target instanceof HTMLElement)) return false;
+  if (event.target.closest("button[role='slider']")) return event.key.startsWith("Arrow");
+  return event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
     Boolean(event.target.closest("[role='slider']"));
 }
 
